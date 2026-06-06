@@ -1,3 +1,5 @@
+.action-toolbar .mat-toolbar .mat-icon-button:not(.mat-button-disabled)
+{ color: hsl(var(--hue) var(--sat) var(--lighth)) !important; }
 omv-login-page .topbar.topbar
 { background-color:hsl(var(--hue) var(--sat) var(--light) / 0.54); }
 .ngx-datatable.single-selection .datatable-body-row.active,
