@@ -1,1 +1,1 @@
-DPkg::Post-Invoke {"[ -x /usr/sbin/patchomv-customthemes ] && /usr/sbin/patchomv-customthemes || true";};
+DPkg::Post-Invoke {"[ -x /usr/sbin/patchomv-customthemes-apthook ] && /usr/sbin/patchomv-customthemes-apthook || true";};

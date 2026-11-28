@@ -3,6 +3,7 @@ import unittest
 from sandbox import Root, needs_bwrap
 
 INDEX = "/var/www/openmediavault/index.html"
+STAMP = "/var/lib/omv-customthemes/styles.stamp"
 OMV_INDEX = "<!DOCTYPE html><html><head><title>openmediavault</title></head><body></body></html>\n"
 
 
@@ -24,6 +25,7 @@ class Uninstall(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotEqual(root.read(INDEX), OMV_INDEX, "the patch did not apply")
         root.write("/var/www/openmediavault/theme.css", ".mat-toolbar{background:red}\n")
+        root.write(STAMP, "styles.1111.css\n")
         return root
 
     def assertRemoved(self, action):
@@ -31,6 +33,7 @@ class Uninstall(unittest.TestCase):
         result = root.run("/postrm", action)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(root.exists("/var/www/openmediavault/theme.css"))
+        self.assertFalse(root.exists(STAMP))
         self.assertEqual(root.read(INDEX), OMV_INDEX)
 
     def test_remove(self):

@@ -17,6 +17,7 @@ remove_action() {
   dpkg-divert --package "$PACKAGE" --remove --rename "$TARGET/shutdown.jpg"
   # Stop the theme applying: drop the generated CSS and the tag patchomv-customthemes added.
   rm -f /var/www/openmediavault/theme.css
+  rm -f /var/lib/omv-customthemes/styles.stamp
   if [ -f "$INDEX" ]; then
     sed -i -e 's|<!--patchomv--><link rel="stylesheet" href="/theme.css">||' "$INDEX"
   fi

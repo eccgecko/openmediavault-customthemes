@@ -25,10 +25,20 @@ class Root:
         os.symlink(os.path.realpath(sh), self._host("/bin/sh"))
         os.symlink(os.path.realpath(shutil.which("bash")), self._host("/bin/bash"))
         if shutil.which("mawk"):
-            os.symlink(os.path.realpath(shutil.which("mawk")), self._host("/stub/awk"))
+            self.tool("awk", "mawk")
 
     def _host(self, path):
         return os.path.join(self.path, path.lstrip("/"))
+
+    def tool(self, name, cmd):
+        """Make `name` run the host's `cmd`, e.g. awk as gawk."""
+        link = self._host("/stub/" + name)
+        if os.path.lexists(link):
+            os.remove(link)
+        os.symlink(os.path.realpath(shutil.which(cmd)), link)
+
+    def rename(self, old, new):
+        os.rename(self._host(old), self._host(new))
 
     def write(self, path, text, mode=0o644):
         host = self._host(path)
