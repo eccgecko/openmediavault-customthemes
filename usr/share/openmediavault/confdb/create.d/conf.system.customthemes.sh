@@ -5,7 +5,7 @@ set -e
 
 if ! omv_config_exists "/config/system/customthemes"; then
   omv_config_add_node "/config/system" "customthemes"
-  omv_config_add_key "/config/system/customthemes" "imagefolder" "/usr/share/openmediavault/customthemes/default/"
+  omv_config_add_key "/config/system/customthemes" "imagefolder" "/usr/share/openmediavault/customthemes/"
   omv_config_add_key "/config/system/customthemes" "loginimage" "login.jpg"
   omv_config_add_key "/config/system/customthemes" "standbyimage" "standby.jpg"
   omv_config_add_key "/config/system/customthemes" "shutdownimage" "shutdown.jpg"

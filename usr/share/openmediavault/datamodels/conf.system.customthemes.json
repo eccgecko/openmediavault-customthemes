@@ -9,7 +9,7 @@
   "properties": {
     "imagefolder": {
       "type": "string",
-      "default": "/usr/share/openmediavault/customthemes/default/"
+      "default": "/usr/share/openmediavault/customthemes/"
     },
     "loginimage": {
       "type": "string",
