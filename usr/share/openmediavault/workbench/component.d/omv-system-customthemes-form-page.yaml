@@ -91,7 +91,7 @@ data:
       - type: textInput
         name: loginimage
         label: _('Login screen image')
-        hint: _('Filename of the JPEG image, e.g., login.jpg'. Leave blank to use the default provided by openmediavault.')
+        hint: _('Filename of the JPEG image, e.g., login.jpg. Leave blank to use the default provided by openmediavault.')
         value: 'login.jpg'
         modifiers:
           - type: enabled
@@ -102,7 +102,7 @@ data:
       - type: textInput
         name: standbyimage
         label: _('Standby screen image')
-        hint: _('Filename of the JPEG image, e.g., standby.jpg'. Leave blank to use the default provided by openmediavault.')
+        hint: _('Filename of the JPEG image, e.g., standby.jpg. Leave blank to use the default provided by openmediavault.')
         value: 'standby.jpg'
         modifiers:
           - type: enabled
@@ -113,7 +113,7 @@ data:
       - type: textInput
         name: shutdownimage
         label: _('Shutdown screen image')
-        hint: _('Filename of the JPEG image, e.g., shutdown.jpg'. Leave blank to use the default provided by openmediavault.')
+        hint: _('Filename of the JPEG image, e.g., shutdown.jpg. Leave blank to use the default provided by openmediavault.')
         value: 'shutdown.jpg'
         modifiers:
           - type: enabled
