@@ -20,8 +20,12 @@ customthemes_apply_{{ img_type }}_image:
     - name: {{ target_path }}
     - source: {{ source_path }}
     - force: True
-    - preserve: True
+    - preserve: False
+    - user: root
+    - group: root
+    - mode: '0644'
     - unless:
       - cmp -s {{ source_path }} {{ target_path }}
+      - test "$(stat -c %a {{ target_path }})" = 644
 
 {% endfor %}
