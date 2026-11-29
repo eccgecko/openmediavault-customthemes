@@ -182,6 +182,26 @@ class ReadabilityGuard(unittest.TestCase):
         self.assertEqual(report.below, [(".omv-dark-theme .a", "#009025", 4.2)])
 
 
+class Marks(unittest.TestCase):
+    """The user's decision of 2026-11-29: OMV's dark theme draws checkbox and menu ticks
+    in slate #415061 for contrast on the bright fills; once those are darkened the ticks
+    become invisible (1.02:1 at Deep), so they turn white. No other slate changes."""
+
+    def test_ticks_turn_white(self):
+        css = (".omv-dark-theme .mat-checkbox-checkmark{fill:#415061}"
+               ".omv-dark-theme .mat-checkbox-checkmark-path{stroke:#415061!important}"
+               ".omv-dark-theme .mat-checkbox-mixedmark{background-color:#415061}"
+               ".omv-dark-theme .mat-pseudo-checkbox:after{color:#415061}")
+        self.assertEqual(gen(css), ".omv-dark-theme .mat-checkbox-checkmark{fill:#fff}\n"
+                                   ".omv-dark-theme .mat-checkbox-checkmark-path{stroke:#fff !important}\n"
+                                   ".omv-dark-theme .mat-checkbox-mixedmark{background-color:#fff}\n"
+                                   ".omv-dark-theme .mat-pseudo-checkbox:after{color:#fff}\n")
+
+    def test_other_slate_is_untouched(self):
+        self.assertEqual(gen(".omv-dark-theme .mat-app-background{background-color:#415061;color:#fff}"
+                             ".omv-dark-theme .mat-drawer-container{background-color:#415061}"), "")
+
+
 class ComponentStyles(unittest.TestCase):
     """Angular component styles live in OMV's JS bundles and are injected after
     theme.css, so their overrides are scoped without Angular's attributes and !important."""

@@ -24,6 +24,11 @@ GROUPING = {"media", "supports", "layer", "container", "document", "scope"}
 COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|rgba?\([^()]*\)|hsl\(\s*var\(--hue\)(?:[^()]|\([^()]*\))*\)")
 ANGULAR = re.compile(r"\[_ng(?:content|host)-%COMP%\]")
 COMMENT = re.compile(r"(\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|/\*.*?\*/", re.S)  # keeps strings
+# OMV's dark theme draws these ticks in slate (#415061) for contrast on the bright checkbox
+# and menu fills; on the darkened fills they turn white (the user's decision, 2026-11-29).
+MARKS = {".omv-dark-theme .mat-checkbox-checkmark": "fill", ".omv-dark-theme .mat-checkbox-checkmark-path": "stroke",
+         ".omv-dark-theme .mat-checkbox-mixedmark": "background-color",
+         ".omv-dark-theme .mat-pseudo-checkbox:after": "color"}
 
 
 def parse_colour(token):
@@ -192,7 +197,7 @@ def generate(level, stylesheets, components):
                     dark.add((ctx, sel, slot(prop)))
                 if prop == "color":
                     text[ctx, sel] = (value, important)
-    report = SimpleNamespace(rules=0, colours=Counter(), text_fixed=[], below=[], fills=set())
+    report = SimpleNamespace(rules=0, colours=Counter(), text_fixed=[], marks=[], below=[], fills=set())
     lines = []
     for (ctx, sels, decls), component in sources:
         effective = {}  # the last declaration of each fill wins
@@ -202,6 +207,12 @@ def generate(level, stylesheets, components):
                 effective[slot(prop)] = (prop, value, important)
         groups = {}
         for sel in sels:
+            if sel in MARKS:
+                marks = tuple((p, "#fff", imp) for p, _, imp in decls if p == MARKS[sel])
+                if marks:
+                    groups.setdefault(marks, []).append(sel)
+                    report.marks.append(sel)
+                continue
             target = dark_selector(sel)
             sub = "deeper" if level == "deeper" or (level == "hybrid" and TOPBAR.search(sel)) else "deep"
             out, fill = [], None
@@ -250,6 +261,8 @@ def main(argv):
         print(f"  {change} x{n}", file=sys.stderr)
     for sel, was, fill in report.text_fixed:
         print(f"  text {was} -> #fff on {fill}: {sel}", file=sys.stderr)
+    for sel in report.marks:
+        print(f"  tick #415061 -> #fff: {sel}", file=sys.stderr)
     for sel, fill, ratio in report.below:
         print(f"  under 4.5:1 even in white ({ratio}:1 on {fill}): {sel}", file=sys.stderr)
     for rgb in sorted(report.fills):
