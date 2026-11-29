@@ -21,7 +21,9 @@ for (const p of ['fillStyle', 'strokeStyle'])
     get() { return this['_' + p]; }, set(v) { this['_' + p] = v; } });
 globalThis.CanvasRenderingContext2D = Ctx;
 let dark = false;
-globalThis.document = { body: { classList: { contains: c => dark && c === 'omv-dark-theme' } } };
+globalThis.document = { documentElement: {}, body: { classList: { contains: c => dark && c === 'omv-dark-theme' } },
+  querySelectorAll: () => [] };
+globalThis.MutationObserver = class { observe() {} };
 (0, eval)(fs.readFileSync(process.argv[2], 'utf8'));
 console.log(JSON.stringify(cases.map(([prop, value, isDark, inChart]) => {
   dark = isDark;
@@ -30,6 +32,45 @@ console.log(JSON.stringify(cases.map(([prop, value, isDark, inChart]) => {
   return ctx[prop];
 })));
 """
+
+
+# OMV's advanced chart widgets label their segments in HTML: one item per segment, its
+# left border set to the segment colour by [ngStyle]. Fake just enough DOM for that.
+LEGEND_HARNESS = r"""
+const fs = require('fs');
+const [colours, steps] = [JSON.parse(process.argv[3]), JSON.parse(process.argv[4])];
+class Ctx {}
+for (const p of ['fillStyle', 'strokeStyle'])
+  Object.defineProperty(Ctx.prototype, p, { configurable: true, enumerable: true, get() {}, set(v) {} });
+globalThis.CanvasRenderingContext2D = Ctx;
+let dark = false, changed;
+const items = colours.map(c => ({ style: { borderLeftColor: c }, dataset: {} }));
+globalThis.document = { documentElement: {}, body: { classList: { contains: c => dark && c === 'omv-dark-theme' } },
+  querySelectorAll: s => s === 'omv-dashboard-widget-chart .advanced-label .item' ? items : [] };
+globalThis.MutationObserver = class { constructor(cb) { this.cb = cb; } observe() { changed = this.cb; } };
+(0, eval)(fs.readFileSync(process.argv[2], 'utf8'));
+console.log(JSON.stringify(steps.map(isDark => { dark = isDark; changed([]); return items.map(i => i.style.borderLeftColor); })));
+"""
+
+
+@needs_jinja
+@unittest.skipUnless(NODE, "needs node")
+class ChartLegends(unittest.TestCase):
+    """A legend must match its chart: the legend items' colours follow the canvas
+    mapping in dark mode and return to the originals in light mode."""
+
+    def test_legend_follows_the_chart_and_the_theme(self):
+        colours = ["rgb(255, 157, 0)", "rgb(93, 172, 223)", "rgb(224, 224, 224)"]
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "theme.js"), "w") as f:
+                f.write(render(TEMPLATE, level="deep"))
+            with open(os.path.join(d, "legend.js"), "w") as f:
+                f.write(LEGEND_HARNESS)
+            result = subprocess.run([NODE, "legend.js", "theme.js", json.dumps(colours), json.dumps([True, False, True])],
+                                    cwd=d, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        dark = ["#5f3b00", "#004976", "rgb(224, 224, 224)"]
+        self.assertEqual(json.loads(result.stdout), [dark, colours, dark])
 
 
 @needs_jinja

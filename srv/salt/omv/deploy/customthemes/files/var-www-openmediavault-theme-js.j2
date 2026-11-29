@@ -52,5 +52,17 @@
       }
     });
   });
+
+  // The advanced chart widgets label their segments in HTML: each legend item's left
+  // border carries its segment's colour, so it follows the canvas, and the theme.
+  function legends() {
+    var dark = document.body && document.body.classList.contains("omv-dark-theme");
+    document.querySelectorAll("omv-dashboard-widget-chart .advanced-label .item").forEach(function (item) {
+      var colour = item.dataset.legendColour || (item.dataset.legendColour = item.style.borderLeftColor);
+      item.style.borderLeftColor = dark ? darken(colour) : colour;
+    });
+  }
+  new MutationObserver(legends).observe(document.documentElement,
+    { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 })();
 {% endif %}
