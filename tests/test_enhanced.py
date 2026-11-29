@@ -101,9 +101,21 @@ class Classification(unittest.TestCase):
 
 class Overrides(unittest.TestCase):
 
-    def test_dark_rule_keeps_its_selector_and_only_fills_change(self):
+    def test_dark_rule_keeps_its_selector(self):
         self.assertEqual(gen(".omv-dark-theme .a{background-color:#5dacdf;color:#fff;border-color:#5dacdf}"),
-                         ".omv-dark-theme .a{background-color:#004976}\n")
+                         ".omv-dark-theme .a{background-color:#004976;border-color:#004976}\n")
+
+    def test_lines_icons_and_text_darken_too(self):
+        """The user's decision of 2026-11-29: accent lines (the sidebar's active-item bar,
+        hover bars, radio rings) and coloured text and icons follow the rule as well."""
+        self.assertEqual(gen(".omv-dark-theme .mat-list-item.active{border-left:3px solid #5dacdf}"
+                             ".omv-color-success{color:#4cd964}"),
+                         ".omv-dark-theme .mat-list-item.active{border-left:3px solid #004976}\n"
+                         ":where(.omv-dark-theme) .omv-color-success{color:#006d13}\n")
+
+    def test_scrollbars_spinners_and_carets_keep_their_colour(self):
+        self.assertEqual(gen(".omv-dark-theme .a{caret-color:#5dacdf;stroke:#5dacdf;"
+                             "--scrollbar-thumb-color:#5dacdf;scrollbar-color:#5dacdf transparent}"), "")
 
     def test_light_rule_is_scoped_to_dark_mode(self):
         """Scoped with :where(), which adds no specificity: the override ties with the rule it
@@ -239,6 +251,7 @@ class ComponentStyles(unittest.TestCase):
         self.assertEqual(gen("", components=enhanced.component_styles(self.JS)),
                          "html :where(.omv-dark-theme) omv-x .card.alert-error:not([data-ct]){background-color:#710600}\n"
                          "html :where(.omv-dark-theme) :is(omv-x):not([data-ct]) .topbar:not([data-ct]){background-color:#0030508a}\n"
+                         "html :where(.omv-dark-theme) omv-x .nav:not([data-ct]){border-left:3px solid #004976}\n"
                          "html :where(.omv-dark-theme) :is(omv-dashboard-widget-y):not([data-ct]){background:#004976}\n"
                          "html :where(.omv-dark-theme) omv-dashboard-widget-y .item:not([data-ct]){border-left-color:#006d13}\n"
                          "html :where(.omv-dark-theme) omv-z .global{background:#004976}\n")
@@ -254,12 +267,10 @@ class ComponentStyles(unittest.TestCase):
         out = gen("", components=[("omv-login-page", "omv-login-page .topbar{background-color:#1b7bba8a}")])
         self.assertEqual(out, "html :where(.omv-dark-theme) omv-login-page .topbar{background-color:#0030508a}\n")
 
-    def test_only_dashboard_widget_stripes_darken(self):
-        """A widget's left-border stripe sits next to darkened bars of the same colour (the
-        user's decision of 2026-11-29); other borders, like .nav above, keep D1."""
+    def test_widget_stripes_and_other_borders_darken(self):
         out = gen("", components=enhanced.component_styles(self.JS))
         self.assertIn("omv-dashboard-widget-y .item:not([data-ct]){border-left-color:#006d13", out)
-        self.assertNotIn(".nav", out)
+        self.assertIn("omv-x .nav:not([data-ct]){border-left:3px solid #004976", out)
 
 
 WEBROOT = os.environ.get("OMV_WEBROOT")

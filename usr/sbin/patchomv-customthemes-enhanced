@@ -78,11 +78,16 @@ def contrast(a, b):
 
 
 def is_fill(prop):
-    """Fills (backgrounds, and custom properties named for a surface) are darkened;
-    text, borders, outlines, carets, strokes and scrollbar thumbs are not (design D1)."""
+    """Fills: backgrounds, and custom properties named for a surface."""
     if prop.startswith("--"):
         return bool(re.search(r"background|container|fill|(?:^|-)bg(?:-|$)", prop))
     return prop in ("background", "background-color", "background-image")
+
+
+def darkens(prop):
+    """Fills, and since the user's decision of 2026-11-29 also text and icons (color, OMV's
+    primary text colour) and lines (borders). Carets, strokes and scrollbar thumbs keep theirs."""
+    return is_fill(prop) or prop in ("color", "--mat-primary-color-text") or prop.startswith("border")
 
 
 def slot(prop):
@@ -231,12 +236,9 @@ def generate(level, stylesheets, components):
     lines = []
     for (ctx, sels, decls), tag in sources:
         component = tag is not None
-        # A dashboard widget's left-border stripe sits next to bars of the same colour, so it
-        # darkens with them (the user's decision, 2026-11-29); other borders keep theirs.
-        stripes = (tag or "").startswith("omv-dashboard-widget")
-        effective = {}  # the last declaration of each fill wins
+        effective = {}  # the last declaration of each property wins
         for prop, value, important in decls:
-            if is_fill(prop) or (stripes and prop == "border-left-color"):
+            if darkens(prop):
                 effective.pop(slot(prop), None)
                 effective[slot(prop)] = (prop, value, important)
         groups = {}
