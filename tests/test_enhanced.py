@@ -1,0 +1,256 @@
+import glob
+import importlib.machinery
+import importlib.util
+import os
+import re
+import unittest
+
+from sandbox import REPO
+
+loader = importlib.machinery.SourceFileLoader(
+    "enhanced", os.path.join(REPO, "usr/sbin/patchomv-customthemes-enhanced"))
+spec = importlib.util.spec_from_loader("enhanced", loader)
+enhanced = importlib.util.module_from_spec(spec)
+loader.exec_module(enhanced)
+
+FACTOR = {"deep": 0.3734, "deeper": 0.2722}
+# Bright colours in OMV 8.7.1's stylesheet, widget configs and component styles.
+INVENTORY = ["#5dacdf", "#ff3b30", "#f8d400", "#4cd964", "#f9ab00", "#3b95cf", "#a8dab5", "#46a35e",
+             "#f78f00", "#33ff33", "#bd362f", "#2f96b4", "#f89406", "#ff9d00", "#bc5090", "#51a351",
+             "#4b9bd7", "#f5c300", "#f6c900", "#0054aa", "#1b7bba"]
+NOT_BRIGHT = ["#ffffff", "#e0e0e0", "#303e48", "#222e36", "#161f26", "#29363f", "#cee6f5", "#fdf2b3",
+              "#ffc4c1", "#cadfed", "#f1e9b6", "#f2c3c2", "#4d2e25", "#486781", "#6f7149", "#714b55",
+              "#cfc1b7", "rgba(0,0,0,.87)", "#0000001a", "#ffffff1f"]
+
+
+def hsl(hex6):
+    """HSL of #rrggbb as (degrees, 0-1, 0-1), written out independently of the module."""
+    r, g, b = (int(hex6[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    mx, mn = max(r, g, b), min(r, g, b)
+    light, d = (mx + mn) / 2, mx - mn
+    if d == 0:
+        return 0.0, 0.0, light
+    if mx == r:
+        h = ((g - b) / d) % 6
+    elif mx == g:
+        h = (b - r) / d + 2
+    else:
+        h = (r - g) / d + 4
+    return h * 60, d / (1 - abs(2 * light - 1)), light
+
+
+def gen(css, level="deep", components=()):
+    return enhanced.generate(level, [css], list(components))[0]
+
+
+class ColourRule(unittest.TestCase):
+    """Design §5.2: bright = S >= 30% and 30% <= L <= 80%; keep hue, S = 100%,
+    L x 0.3734 (Deep) or x 0.2722 (Deeper); #5dacdf pinned; alpha kept."""
+
+    def test_primary_is_pinned(self):
+        for level, want in (("deep", "#004976"), ("deeper", "#003556")):
+            self.assertEqual(enhanced.map_colour("#5dacdf", level), want)
+            self.assertEqual(enhanced.map_colour("#5DACDF", level), want)
+
+    def test_alpha_is_kept(self):
+        self.assertEqual(enhanced.map_colour("#5dacdf4d", "deep"), "#0049764d")
+        self.assertEqual(enhanced.map_colour("rgba(93,172,223,.2)", "deep"), "rgba(0,73,118,.2)")
+        self.assertEqual(enhanced.map_colour("rgb(93 172 223 / 50%)", "deep"), "rgba(0,73,118,50%)")
+
+    def test_custom_colour_expressions_count_as_primary(self):
+        m = enhanced.map_colour
+        self.assertEqual(m("hsl(var(--hue) var(--sat) var(--light))", "deep"), "#004976")
+        self.assertEqual(m("hsl(var(--hue) var(--sat) var(--lighth) / .30)", "deep"), "rgba(0,73,118,.30)")
+        self.assertEqual(m("hsl(var(--hue) 30 var(--light))", "deeper"), "#003556")
+
+    def test_hand_computed_examples(self):
+        for colour, level, want in (("#f8d400", "deep", "#5d4f00"), ("#ff9d00", "deep", "#5f3b00"),
+                                    ("#a8dab5", "deep", "#009025"), ("#ff3b30", "deep", "#710600"),
+                                    ("#ff3b30", "deeper", "#520400"), ("#3b95cf", "deep", "#003c63")):
+            self.assertEqual(enhanced.map_colour(colour, level), want, (colour, level))
+
+    def test_every_inventory_colour_follows_the_rule(self):
+        for level, factor in FACTOR.items():
+            for colour in INVENTORY[1:]:
+                out = enhanced.map_colour(colour, level)
+                (h0, _, l0), (h1, s1, l1) = hsl(colour), hsl(out)
+                with self.subTest(colour=colour, level=level, out=out):
+                    self.assertAlmostEqual(l1, l0 * factor, delta=0.6 / 255)
+                    self.assertAlmostEqual(s1, 1.0, delta=0.02)
+                    self.assertAlmostEqual((h1 - h0 + 180) % 360 - 180, 0, delta=1.5)
+
+    def test_whites_greys_slate_pastels_and_dark_colours_untouched(self):
+        for colour in NOT_BRIGHT:
+            with self.subTest(colour=colour):
+                self.assertIsNone(enhanced.map_colour(colour, "deep"))
+
+
+class Classification(unittest.TestCase):
+    """Design D1/§5.3: only fills are darkened."""
+
+    def test_fills(self):
+        for prop in ("background", "background-color", "background-image", "--mat-background-color-body",
+                     "--mdc-filled-button-container-color", "--toggle-fill", "--chip-bg"):
+            self.assertTrue(enhanced.is_fill(prop), prop)
+
+    def test_foreground(self):
+        for prop in ("color", "border-color", "border-left", "caret-color", "stroke", "scrollbar-color",
+                     "--scrollbar-thumb-color", "--mat-primary-color-text", "outline-color"):
+            self.assertFalse(enhanced.is_fill(prop), prop)
+
+
+class Overrides(unittest.TestCase):
+
+    def test_dark_rule_keeps_its_selector_and_only_fills_change(self):
+        self.assertEqual(gen(".omv-dark-theme .a{background-color:#5dacdf;color:#fff;border-color:#5dacdf}"),
+                         ".omv-dark-theme .a{background-color:#004976}\n")
+
+    def test_light_rule_is_scoped_to_dark_mode(self):
+        self.assertEqual(gen(".a .b{background:#ff3b30}"), ".omv-dark-theme .a .b{background:#710600}\n")
+        self.assertEqual(gen(":root{--x-background:#5dacdf}"), ".omv-dark-theme{--x-background:#004976}\n")
+        self.assertEqual(gen("html{background:#5dacdf}"), ".omv-dark-theme{background:#004976}\n")
+        self.assertEqual(gen("body .a{background:#5dacdf}"), "body.omv-dark-theme .a{background:#004976}\n")
+
+    def test_light_rule_with_a_dark_counterpart_is_left_to_it(self):
+        """OMV's light :root sets the body to #5dacdf; dark mode sets it to slate."""
+        self.assertEqual(gen(":root{--mat-background-color-body:#5dacdf}"
+                             ".omv-dark-theme{--mat-background-color-body:#303e48}"), "")
+        self.assertEqual(gen(".a,.omv-dark-theme .a{background-color:#5dacdf}"),
+                         ".omv-dark-theme .a{background-color:#004976}\n")
+
+    def test_selectors_with_the_same_override_share_a_rule(self):
+        self.assertEqual(gen(".omv-dark-theme .a,.omv-dark-theme .b{background:#5dacdf}"),
+                         ".omv-dark-theme .a,.omv-dark-theme .b{background:#004976}\n")
+
+    def test_importance_follows_the_source(self):
+        """A blanket !important would beat more specific state rules, such as
+        .omv-dark-theme .mat-flat-button.mat-primary.mat-button-disabled."""
+        self.assertEqual(gen(".omv-dark-theme .a{background:#5dacdf!important}"),
+                         ".omv-dark-theme .a{background:#004976 !important}\n")
+
+    def test_only_the_effective_fill_of_a_rule_counts(self):
+        """The last background declaration in a rule wins; an earlier bright one is moot."""
+        self.assertEqual(gen(".omv-dark-theme .a{background-color:#5dacdf;background-color:#ff3b30}"),
+                         ".omv-dark-theme .a{background-color:#710600}\n")
+        self.assertEqual(gen(".omv-dark-theme .a{background:#5dacdf;background-color:#fff}"), "")
+
+    def test_overrides_stay_inside_their_at_rule(self):
+        self.assertEqual(gen("@media (max-width:599px){@supports (display:grid){.a{background:#5dacdf}}}"),
+                         "@media (max-width:599px){@supports (display:grid){.omv-dark-theme .a{background:#004976}}}\n")
+
+    def test_keyframes_font_faces_strings_and_comments(self):
+        self.assertEqual(gen('@keyframes k{0%{background:#5dacdf}}@font-face{src:url(a.woff)}'
+                             '/* .a{background:#5dacdf} */.b{content:"}{";background:#5dacdf}'),
+                         '.omv-dark-theme .b{background:#004976}\n')
+
+    def test_url_with_semicolon_is_not_split(self):
+        self.assertEqual(gen(".a{background:url(data:image/png;base64,AAAA) #ff3b30}"),
+                         ".omv-dark-theme .a{background:url(data:image/png;base64,AAAA) #710600}\n")
+
+    def test_hybrid_darkens_the_top_bar_deeper(self):
+        css = ".omv-dark-theme .mat-toolbar.mat-primary{background:#5dacdf}.omv-dark-theme .b{background:#5dacdf}"
+        self.assertEqual(gen(css, "hybrid"), ".omv-dark-theme .mat-toolbar.mat-primary{background:#003556}\n"
+                                             ".omv-dark-theme .b{background:#004976}\n")
+
+    def test_custom_colour_input_maps_to_the_primary_target(self):
+        self.assertEqual(gen(".omv-dark-theme .a{background:hsl(var(--hue) var(--sat) var(--light) / .30)}", "deeper"),
+                         ".omv-dark-theme .a{background:rgba(0,53,86,.30)}\n")
+
+
+class ReadabilityGuard(unittest.TestCase):
+    """Design §5.3: text declared for a darkened fill must reach 4.5:1, else white."""
+
+    def test_dark_text_on_a_darkened_fill_turns_white(self):
+        out, report = enhanced.generate("deep", [".omv-dark-theme .a{background-color:#f8d400;color:#4d2e25}"], [])
+        self.assertEqual(out, ".omv-dark-theme .a{background-color:#5d4f00;color:#fff}\n")
+        self.assertEqual([fix[0] for fix in report.text_fixed], [".omv-dark-theme .a"])
+        self.assertEqual(report.below, [])
+
+    def test_readable_text_is_left_alone(self):
+        self.assertEqual(gen(".omv-dark-theme .a{background:#5dacdf;color:#fff}"),
+                         ".omv-dark-theme .a{background:#004976}\n")
+
+    def test_dark_mode_text_colour_is_the_one_checked(self):
+        """The light rule's black text is overridden by the dark rule's white."""
+        self.assertEqual(gen(".a{background:#ff3b30;color:#000}.omv-dark-theme .a{color:#fff}"),
+                         ".omv-dark-theme .a{background:#710600}\n")
+
+    def test_shortfall_even_with_white_is_reported(self):
+        """Pale green #a8dab5 becomes #009025 at Deep, where white reaches only 4.2:1."""
+        out, report = enhanced.generate("deep", [".omv-dark-theme .a{background:#a8dab5;color:#808080}"], [])
+        self.assertEqual(out, ".omv-dark-theme .a{background:#009025;color:#fff}\n")
+        self.assertEqual(report.below, [(".omv-dark-theme .a", "#009025", 4.2)])
+
+
+class ComponentStyles(unittest.TestCase):
+    """Angular component styles live in OMV's JS bundles and are injected after
+    theme.css, so their overrides are scoped without Angular's attributes and !important."""
+
+    JS = ('a.ɵcmp=e.Xpm({type:A,selectors:[["x"]],styles:[".card.alert-error[_ngcontent-%COMP%]'
+          '{color:#fff;background-color:#ff3b30}","[_nghost-%COMP%]   .topbar[_ngcontent-%COMP%]'
+          '{content:\\"x\\";background-color:#1b7bba8a}"]});b.ɵcmp=e.Xpm({styles:["[_nghost-%COMP%]'
+          '{background:#5dacdf}"]})')
+
+    def test_extraction(self):
+        self.assertEqual(enhanced.component_styles(self.JS),
+                         [".card.alert-error{color:#fff;background-color:#ff3b30}",
+                          '   .topbar{content:"x";background-color:#1b7bba8a}', "{background:#5dacdf}"])
+
+    def test_overrides_are_important_and_host_only_rules_skipped(self):
+        out = gen("", components=enhanced.component_styles(self.JS))
+        self.assertEqual(out, ".omv-dark-theme .card.alert-error{background-color:#710600 !important}\n"
+                              ".omv-dark-theme .topbar{background-color:#0030508a !important}\n")
+
+
+WEBROOT = os.environ.get("OMV_WEBROOT")
+
+
+@unittest.skipUnless(WEBROOT, "set OMV_WEBROOT to a copy of /var/www/openmediavault (OMV 8.7.1)")
+class RealStylesheet(unittest.TestCase):
+    """Design §6: after the overrides, no dark-mode fill can still resolve to #5dacdf."""
+
+    PRIMARY = re.compile(r"#5dacdf|rgba\(93,172,223,", re.I)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.css = open(glob.glob(os.path.join(WEBROOT, "styles.*.css"))[0]).read()
+        cls.components = [s for p in sorted(glob.glob(os.path.join(WEBROOT, "*.js")))
+                          for s in enhanced.component_styles(open(p, encoding="utf-8").read())]
+
+    def primary_fills(self, css):
+        """(selector, property) for every fill that shows the primary colour, by a crude
+        scan. Within a rule only the last background declaration counts: OMV's table-row
+        focus rule sets #5dacdf and then #4b9bd7."""
+        found = set()
+        for sel, body in re.findall(r"([^{}@]+)\{([^{}]*)\}", css):
+            last = {}
+            for decl in body.split(";"):
+                prop, _, value = decl.partition(":")
+                prop = prop.strip()
+                if enhanced.is_fill(prop):
+                    last["background" if prop == "background-color" else prop] = (prop, value)
+            for prop, value in last.values():
+                if self.PRIMARY.search(value):
+                    found |= {(s.strip(), prop) for s in sel.split(",")}
+        return found
+
+    def test_every_dark_mode_primary_fill_is_overridden(self):
+        source = self.primary_fills(self.css) | self.primary_fills("".join(self.components))
+        dark_slate = {(".omv-dark-theme", "--mat-background-color-body")}  # the light :root one
+        deep, deeper = r"#004976|rgba\(0,73,118,", r"#003556|rgba\(0,53,86,"
+        for level, target in (("deep", deep), ("deeper", deeper), ("hybrid", deep + "|" + deeper)):
+            out, _ = enhanced.generate(level, [self.css], self.components)
+            self.assertIsNone(self.PRIMARY.search(out), level)
+            overridden = {(s.strip(), d.split(":")[0]) for sels, body in re.findall(r"([^{}@]+)\{([^{}]*)\}", out)
+                          for s in sels.split(",") for d in body.split(";")
+                          if re.search(target, d)}
+            for sel, prop in source:
+                dark = enhanced.dark_selector(re.sub(r"\[_ng(content|host)-%COMP%\]", "", sel).strip())
+                if (dark, prop) in dark_slate:
+                    continue
+                with self.subTest(level=level, selector=sel, prop=prop):
+                    self.assertIn((dark, prop), overridden)
+
+
+if __name__ == "__main__":
+    unittest.main()

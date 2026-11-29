@@ -1,0 +1,260 @@
+#!/usr/bin/python3
+"""Enhanced Dark Mode: print dark-mode overrides that darken OMV's bright fills.
+
+Usage: patchomv-customthemes-enhanced deep|deeper|hybrid [CUSTOM_COLOR_CSS...]
+
+Reads the given Custom Color CSS, OMV's styles.*.css and the Angular component styles
+in OMV's JS bundles; writes CSS for theme.css to stdout and a summary to stderr.
+"""
+import colorsys
+import glob
+import json
+import re
+import sys
+from collections import Counter
+from types import SimpleNamespace
+
+WEBROOT = "/var/www/openmediavault"
+FACTOR = {"deep": 0.3734, "deeper": 0.2722}
+PRIMARY = (93, 172, 223)                        # OMV's #5dacdf ...
+PIN = {"deep": (0, 73, 118), "deeper": (0, 53, 86)}  # ... becomes exactly #004976 / #003556
+CARD = (48, 62, 72)                             # the dark theme's card, #303e48
+TOPBAR = re.compile(r"\.mat-toolbar\.mat-primary|\.omv-top-bar")
+GROUPING = {"media", "supports", "layer", "container", "document", "scope"}
+COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|rgba?\([^()]*\)|hsl\(\s*var\(--hue\)(?:[^()]|\([^()]*\))*\)")
+ANGULAR = re.compile(r"\[_ng(?:content|host)-%COMP%\]")
+COMMENT = re.compile(r"(\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|/\*.*?\*/", re.S)  # keeps strings
+
+
+def parse_colour(token):
+    """((r, g, b), (form, alpha as written or None)), or None if not a colour.
+    Custom Color's hsl(var(--hue) ...) expressions stand for the primary colour."""
+    if token.startswith("#"):
+        h = token[1:].lower()
+        if len(h) in (3, 4):
+            h = "".join(c * 2 for c in h)
+        if len(h) not in (6, 8):
+            return None
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)), ("#", h[6:] or None)
+    if token.startswith("hsl"):
+        alpha = re.search(r"/\s*([\d.]+%?)\s*\)$", token)
+        return PRIMARY, ("rgba", alpha and alpha.group(1))
+    parts = re.split(r"[\s,/]+", token[token.index("(") + 1:-1].strip())
+    if len(parts) not in (3, 4) or not all(p.isdigit() for p in parts[:3]):
+        return None
+    return tuple(int(p) for p in parts[:3]), ("rgba", parts[3] if len(parts) == 4 else None)
+
+
+def map_colour(token, level):
+    """The darkened form of a bright colour token at level deep or deeper, else None."""
+    parsed = parse_colour(token)
+    if not parsed:
+        return None
+    rgb, (form, alpha) = parsed
+    h, light, s = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
+    if s < 0.30 or not 0.30 <= light <= 0.80:
+        return None
+    if rgb == PRIMARY:
+        out = PIN[level]
+    else:
+        out = tuple(int(c * 255 + 0.5) for c in colorsys.hls_to_rgb(h, light * FACTOR[level], 1.0))
+    if form == "#" or alpha is None:
+        return "#%02x%02x%02x" % out + (alpha or "")
+    return "rgba(%d,%d,%d,%s)" % (*out, alpha)
+
+
+def contrast(a, b):
+    """WCAG contrast ratio of two RGB colours."""
+    def luminance(rgb):
+        c = [x / 255 for x in rgb]
+        c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def is_fill(prop):
+    """Fills (backgrounds, and custom properties named for a surface) are darkened;
+    text, borders, outlines, carets, strokes and scrollbar thumbs are not (design D1)."""
+    if prop.startswith("--"):
+        return bool(re.search(r"background|container|fill|(?:^|-)bg(?:-|$)", prop))
+    return prop in ("background", "background-color", "background-image")
+
+
+def slot(prop):
+    """background and background-color set the same fill."""
+    return "background" if prop == "background-color" else prop
+
+
+def dark_selector(sel):
+    """The selector, limited to dark mode (body.omv-dark-theme)."""
+    if ".omv-dark-theme" in sel:
+        return sel
+    if sel in (":root", "html"):
+        return ".omv-dark-theme"
+    if re.match(r"body(?![\w-])", sel):
+        return "body.omv-dark-theme" + sel[4:]
+    return ".omv-dark-theme " + sel
+
+
+def _scan(css, i, stops):
+    """Index of the first character in `stops` from i on, outside strings and
+    brackets; len(css) if there is none."""
+    depth = 0
+    while i < len(css):
+        c = css[i]
+        if c in "\"'":
+            i += 1
+            while css[i] != c:
+                i += 2 if css[i] == "\\" else 1
+        elif c in "([":
+            depth += 1
+        elif c in ")]":
+            depth -= 1
+        elif depth == 0 and c in stops:
+            return i
+        i += 1
+    return len(css)
+
+
+def _split(text, sep):
+    parts, i = [], 0
+    while i <= len(text):
+        j = _scan(text, i, sep)
+        parts.append(text[i:j].strip())
+        i = j + 1
+    return [p for p in parts if p]
+
+
+def parse(css, context=()):
+    """Yield (context, selectors, [(property, value, important)]) for each style rule.
+    The context is the enclosing @media/@supports/... preludes; at-rules that hold no
+    style rules (@keyframes, @font-face, ...) are skipped."""
+    i = 0
+    while (j := _scan(css, i, "{;}")) < len(css):
+        prelude = css[i:j].strip()
+        if css[j] != "{":  # a statement such as @charset
+            i = j + 1
+            continue
+        end, depth = j, 0
+        while True:
+            end = _scan(css, end, "{}")
+            depth += 1 if css[end] == "{" else -1
+            if depth == 0:
+                break
+            end += 1
+        body = css[j + 1:end]
+        if not prelude.startswith("@"):
+            decls = []
+            for decl in _split(body, ";"):
+                prop, colon, value = decl.partition(":")
+                important = re.search(r"\s*!\s*important\s*$", value, re.I)
+                if colon:
+                    decls.append((prop.strip(), (value[:important.start()] if important else value).strip(),
+                                  bool(important)))
+            yield context, _split(prelude, ","), decls
+        elif re.match(r"@([\w-]+)", prelude).group(1).lower() in GROUPING:
+            yield from parse(body, context + (prelude,))
+        i = end + 1
+
+
+def component_styles(js):
+    """The Angular component styles in a JS bundle (the minified `styles:["...",...]`
+    form of OMV 8.7.1), without Angular's [_ngcontent-…]/[_nghost-…] attributes."""
+    out = []
+    for m in re.finditer(r"styles:\[", js):
+        i = m.end()
+        while js[i] in "\"'":
+            j = i + 1
+            while js[j] != js[i]:
+                j += 2 if js[j] == "\\" else 1
+            raw = re.sub(r"\\x([0-9a-fA-F]{2})", r"\\u00\1", js[i + 1:j]).replace("\\'", "'")
+            out.append(ANGULAR.sub("", json.loads('"' + re.sub(r'(?<!\\)"', r'\\"', raw) + '"')))
+            i = j + 1 + (js[j + 1] == ",")
+    return out
+
+
+def generate(level, stylesheets, components):
+    """Return (css, report): overrides for every bright fill that shows in dark mode.
+
+    Overrides of component styles are !important: Angular injects those after theme.css
+    and their scoping attributes are gone. Other overrides keep the source's importance,
+    so more specific rules (disabled states, ...) still win as before."""
+    def rules(css):
+        return parse(COMMENT.sub(lambda m: m.group(1) or "", css))
+    sources = [(rule, False) for css in stylesheets for rule in rules(css)]
+    sources += [(rule, True) for css in components for rule in rules(css)]
+    dark, text = set(), {}
+    for (ctx, sels, decls), _ in sources:
+        for sel in sels:
+            for prop, value, important in decls:
+                if ".omv-dark-theme" in sel:
+                    dark.add((ctx, sel, slot(prop)))
+                if prop == "color":
+                    text[ctx, sel] = (value, important)
+    report = SimpleNamespace(rules=0, colours=Counter(), text_fixed=[], below=[], fills=set())
+    lines = []
+    for (ctx, sels, decls), component in sources:
+        effective = {}  # the last declaration of each fill wins
+        for prop, value, important in decls:
+            if is_fill(prop):
+                effective.pop(slot(prop), None)
+                effective[slot(prop)] = (prop, value, important)
+        groups = {}
+        for sel in sels:
+            target = dark_selector(sel)
+            sub = "deeper" if level == "deeper" or (level == "hybrid" and TOPBAR.search(sel)) else "deep"
+            out, fill = [], None
+            for key, (prop, value, important) in effective.items():
+                # A light rule that dark mode overrides for the same selector is left to that rule.
+                if target != sel and (ctx, target, key) in dark:
+                    continue
+                new = COLOUR.sub(lambda m: map_colour(m.group(0), sub) or m.group(0), value)
+                if new != value:
+                    out.append((prop, new, important or component))
+                    report.colours.update(f"{a} → {b}" for a, b in zip(COLOUR.findall(value), COLOUR.findall(new)) if a != b)
+                    fill = parse_colour(new) if COLOUR.fullmatch(new) else None
+            if not out:
+                continue
+            if fill and fill[1][1] is None:
+                report.fills.add(fill[0])
+                declared = text.get((ctx, target)) or text.get((ctx, sel))
+                parsed = declared and COLOUR.fullmatch(declared[0]) and parse_colour(declared[0])
+                if parsed and contrast(parsed[0], fill[0]) < 4.5:
+                    out.append(("color", "#fff", declared[1] or component))
+                    fill_hex = "#%02x%02x%02x" % fill[0]
+                    report.text_fixed.append((target, declared[0], fill_hex))
+                    if contrast((255, 255, 255), fill[0]) < 4.5:
+                        report.below.append((target, fill_hex, round(contrast((255, 255, 255), fill[0]), 1)))
+            groups.setdefault(tuple(out), []).append(target)
+        for out, targets in groups.items():
+            body = ";".join(f"{p}:{v}" + (" !important" if imp else "") for p, v, imp in out)
+            lines.append("".join(c + "{" for c in ctx) + ",".join(targets) + "{" + body + "}" + "}" * len(ctx))
+    report.rules = len(lines)
+    return "".join(line + "\n" for line in lines), report
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] not in ("deep", "deeper", "hybrid"):
+        sys.exit(f"usage: {argv[0]} deep|deeper|hybrid [CUSTOM_COLOR_CSS...]")
+
+    def read(path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    stylesheets = [read(p) for p in argv[2:]] + [read(p) for p in glob.glob(WEBROOT + "/styles.*.css")]
+    components = [s for p in sorted(glob.glob(WEBROOT + "/*.js")) for s in component_styles(read(p))]
+    css, report = generate(argv[1], stylesheets, components)
+    sys.stdout.write(css)
+    print(f"Enhanced Dark Mode ({argv[1]}): {report.rules} override rules", file=sys.stderr)
+    for change, n in report.colours.most_common():
+        print(f"  {change} x{n}", file=sys.stderr)
+    for sel, was, fill in report.text_fixed:
+        print(f"  text {was} -> #fff on {fill}: {sel}", file=sys.stderr)
+    for sel, fill, ratio in report.below:
+        print(f"  under 4.5:1 even in white ({ratio}:1 on {fill}): {sel}", file=sys.stderr)
+    for rgb in sorted(report.fills):
+        print(f"  fill #%02x%02x%02x is {contrast(rgb, CARD):.1f}:1 against the dark card" % rgb, file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main(sys.argv)
