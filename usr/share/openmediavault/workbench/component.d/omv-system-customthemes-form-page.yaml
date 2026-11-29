@@ -41,7 +41,7 @@ data:
             - value: 'deeper'
               text: _('Deeper (#003556)')
             - value: 'hybrid'
-              text: _('Hybrid (top bar #003556, rest #004976)')
+              text: "_('Hybrid (top bar #003556, rest #004976)')"
       - type: checkbox
         name: removecursor
         label: _('Remove pixelated Amiga cursor')

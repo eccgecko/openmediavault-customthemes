@@ -31,6 +31,27 @@ class Syntax(unittest.TestCase):
             with self.subTest(path=path), open(path) as f:
                 yaml.safe_load(f)
 
+    @needs_jinja
+    def test_workbench_texts_are_whole(self):
+        """In a plain YAML scalar " #" starts a comment, which silently cuts a
+        _('... #003556 ...') label short; every translatable text must be closed."""
+        import yaml
+
+        def texts(node):
+            if isinstance(node, dict):
+                for v in node.values():
+                    yield from texts(v)
+            elif isinstance(node, list):
+                for v in node:
+                    yield from texts(v)
+            elif isinstance(node, str) and node.startswith("_("):
+                yield node
+        for path in shipped("usr/share/openmediavault/workbench/**/*.yaml"):
+            with open(path) as f:
+                for text in texts(yaml.safe_load(f)):
+                    with self.subTest(path=path, text=text):
+                        self.assertRegex(text, r"""^_\((['"]).*\1\)$""")
+
     def test_shell(self):
         scripts = shipped("debian/p*inst", "debian/p*rm", "usr/sbin/*", "usr/share/openmediavault/confdb/*/*.sh")
         for path in scripts:
