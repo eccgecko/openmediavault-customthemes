@@ -3,7 +3,9 @@ import unittest
 from sandbox import Root, needs_bwrap
 
 INDEX = "/var/www/openmediavault/index.html"
-STAMP = "/var/lib/omv-customthemes/styles.stamp"
+# What deploys and the apt hook write.
+GENERATED = ["/var/www/openmediavault/theme.css", "/var/www/openmediavault/theme.js",
+             "/var/lib/omv-customthemes/styles.stamp"]
 OMV_INDEX = "<!DOCTYPE html><html><head><title>openmediavault</title></head><body></body></html>\n"
 
 
@@ -24,16 +26,16 @@ class Uninstall(unittest.TestCase):
         result = root.run("/usr/sbin/patchomv-customthemes")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotEqual(root.read(INDEX), OMV_INDEX, "the patch did not apply")
-        root.write("/var/www/openmediavault/theme.css", ".mat-toolbar{background:red}\n")
-        root.write(STAMP, "styles.1111.css\n")
+        for path in GENERATED:
+            root.write(path, "generated\n")
         return root
 
     def assertRemoved(self, action):
         root = self.installed()
         result = root.run("/postrm", action)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(root.exists("/var/www/openmediavault/theme.css"))
-        self.assertFalse(root.exists(STAMP))
+        for path in GENERATED:
+            self.assertFalse(root.exists(path), path)
         self.assertEqual(root.read(INDEX), OMV_INDEX)
 
     def test_remove(self):

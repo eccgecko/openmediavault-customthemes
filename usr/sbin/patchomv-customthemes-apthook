@@ -1,10 +1,11 @@
 #!/bin/sh
 # Runs after every dpkg run (DPkg::Post-Invoke). OMV upgrades replace index.html, so
-# re-add the theme; and when OMV ships a new stylesheet, rebuild the CSS derived from it.
+# re-add the theme; and when OMV ships a new stylesheet or JS bundle, rebuild the CSS
+# derived from them (Custom Color, and Enhanced Dark Mode's component styles).
 
 /usr/sbin/patchomv-customthemes
 
 stamp=/var/lib/omv-customthemes/styles.stamp
-styles="$(cd /var/www/openmediavault && ls styles.*.css)"
+styles="$(cd /var/www/openmediavault && ls styles.*.css *.js)"
 [ "$styles" = "$(cat "$stamp" 2>/dev/null)" ] && exit 0
 /usr/sbin/omv-salt deploy run --quiet customthemes && mkdir -p "${stamp%/*}" && echo "$styles" > "$stamp"

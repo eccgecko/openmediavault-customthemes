@@ -63,6 +63,7 @@ class OMVRpcServiceCustomThemes extends \OMV\Rpc\ServiceAbstract
         $object->set("customcolor",       "0");
         $object->set("hue",               "200");
         $object->set("wallpapers",        "0");
+        $object->set("enhanceddark",      "off");
         $db->set($object);
         return $object->getAssoc();
     }

@@ -27,6 +27,21 @@ data:
         label: _('Dark Theme')
         hint: _('Slightly modified dark color theme.')
         value: false
+      - type: select
+        name: enhanceddark
+        label: _('Enhanced Dark Mode')
+        hint: _('Darker versions of the bright colors, including the dashboard charts. Applies only while openmediavault shows its dark theme.')
+        value: 'off'
+        store:
+          data:
+            - value: 'off'
+              text: _('Off')
+            - value: 'deep'
+              text: _('Deep (#004976)')
+            - value: 'deeper'
+              text: _('Deeper (#003556)')
+            - value: 'hybrid'
+              text: _('Hybrid (top bar #003556, rest #004976)')
       - type: checkbox
         name: removecursor
         label: _('Remove pixelated Amiga cursor')

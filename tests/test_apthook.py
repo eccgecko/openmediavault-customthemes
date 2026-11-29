@@ -26,6 +26,7 @@ class AptHook(unittest.TestCase):
             self.root.install("usr/sbin/" + script)
         self.root.write(INDEX, "<html><head></head><body></body></html>")
         self.root.write("/var/www/openmediavault/styles.1111.css", "")
+        self.root.write("/var/www/openmediavault/main.1111.js", "")
 
     def dpkg_ran(self):
         """Run the hook as apt would; return how many times it redeployed the theme."""
@@ -39,6 +40,13 @@ class AptHook(unittest.TestCase):
         self.assertEqual(self.dpkg_ran(), 1)  # no record of a deploy yet
         self.assertEqual(self.dpkg_ran(), 0)
         self.root.rename("/var/www/openmediavault/styles.1111.css", "/var/www/openmediavault/styles.2222.css")
+        self.assertEqual(self.dpkg_ran(), 1)
+        self.assertEqual(self.dpkg_ran(), 0)
+
+    def test_redeploys_when_a_js_bundle_changes(self):
+        """Enhanced Dark Mode also derives CSS from the component styles in the JS."""
+        self.assertEqual(self.dpkg_ran(), 1)
+        self.root.rename("/var/www/openmediavault/main.1111.js", "/var/www/openmediavault/main.2222.js")
         self.assertEqual(self.dpkg_ran(), 1)
         self.assertEqual(self.dpkg_ran(), 0)
 

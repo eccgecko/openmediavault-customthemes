@@ -46,6 +46,11 @@
     "wallpapers": {
       "type": "boolean",
       "default": false
+    },
+    "enhanceddark": {
+      "type": "string",
+      "enum": ["off", "deep", "deeper", "hybrid"],
+      "default": "off"
     }
   }
 }

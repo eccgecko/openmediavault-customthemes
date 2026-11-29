@@ -1,9 +1,12 @@
 #!/bin/bash
+# Load the theme from OMV's index.html: theme.css, and theme.js from <head> so its
+# canvas hook is in place before Angular's bundles run. Each tag is added once.
 
-grep -q 'patchomv' "/var/www/openmediavault/index.html" && change=no || change=yes
-if [ "$change" = "yes" ]; then
-    sudo sed -i -e 's|</head>|<!--patchomv--><link rel="stylesheet" href="/theme.css"></head>|' /var/www/openmediavault/index.html
-fi
+index=/var/www/openmediavault/index.html
 
+grep -qF 'href="/theme.css"' "$index" ||
+    sudo sed -i -e 's|</head>|<!--patchomv--><link rel="stylesheet" href="/theme.css"></head>|' "$index"
+grep -qF 'src="/theme.js"' "$index" ||
+    sudo sed -i -e 's|</head>|<!--patchomv--><script src="/theme.js"></script></head>|' "$index"
 
 exit 0
