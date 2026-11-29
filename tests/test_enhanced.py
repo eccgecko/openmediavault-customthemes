@@ -152,6 +152,14 @@ class Overrides(unittest.TestCase):
         self.assertEqual(gen(css, "hybrid"), ".omv-dark-theme .mat-toolbar.mat-primary{background:#003556}\n"
                                              ".omv-dark-theme .b{background:#004976}\n")
 
+    def test_hybrid_counts_the_login_and_standby_bars_as_top_bars(self):
+        """Those pages have their own translucent .topbar instead of the workbench toolbar."""
+        self.assertEqual(gen(".omv-dark-theme omv-login-page .topbar{background-color:#1b7bba8a}", "hybrid"),
+                         ".omv-dark-theme omv-login-page .topbar{background-color:#00233a8a}\n")
+        self.assertEqual(gen("", "hybrid", [("omv-standby", "[_nghost-%COMP%] .topbar[_ngcontent-%COMP%]"
+                                                            "{background-color:#1b7bba8a}")]),
+                         ".omv-dark-theme :is(omv-standby) .topbar{background-color:#00233a8a !important}\n")
+
     def test_custom_colour_input_maps_to_the_primary_target(self):
         self.assertEqual(gen(".omv-dark-theme .a{background:hsl(var(--hue) var(--sat) var(--light) / .30)}", "deeper"),
                          ".omv-dark-theme .a{background:rgba(0,53,86,.30)}\n")
