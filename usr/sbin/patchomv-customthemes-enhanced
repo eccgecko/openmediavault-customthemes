@@ -22,7 +22,6 @@ CARD = (48, 62, 72)                             # the dark theme's card, #303e48
 TOPBAR = re.compile(r"\.mat-toolbar\.mat-primary|\.omv-top-bar")
 GROUPING = {"media", "supports", "layer", "container", "document", "scope"}
 COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|rgba?\([^()]*\)|hsl\(\s*var\(--hue\)(?:[^()]|\([^()]*\))*\)")
-ANGULAR = re.compile(r"\[_ng(?:content|host)-%COMP%\]")
 COMMENT = re.compile(r"(\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|/\*.*?\*/", re.S)  # keeps strings
 # OMV's dark theme draws these ticks in slate (#415061) for contrast on the bright checkbox
 # and menu fills; on the darkened fills they turn white (the user's decision, 2026-11-29).
@@ -164,31 +163,45 @@ def parse(css, context=()):
 
 
 def component_styles(js):
-    """The Angular component styles in a JS bundle (the minified `styles:["...",...]`
-    form of OMV 8.7.1), without Angular's [_ngcontent-…]/[_nghost-…] attributes."""
+    """(component tag, CSS) for each Angular component style in a JS bundle, in the minified
+    `selectors:[["tag"]],...,styles:["...",...]` form of OMV 8.7.1."""
     out = []
     for m in re.finditer(r"styles:\[", js):
+        k = js.rfind('selectors:[["', 0, m.start())
+        tag = js[k + 13:js.index('"', k + 13)] if k >= 0 else ""
         i = m.end()
         while js[i] in "\"'":
             j = i + 1
             while js[j] != js[i]:
                 j += 2 if js[j] == "\\" else 1
             raw = re.sub(r"\\x([0-9a-fA-F]{2})", r"\\u00\1", js[i + 1:j]).replace("\\'", "'")
-            out.append(ANGULAR.sub("", json.loads('"' + re.sub(r'(?<!\\)"', r'\\"', raw) + '"')))
+            out.append((tag, json.loads('"' + re.sub(r'(?<!\\)"', r'\\"', raw) + '"')))
             i = j + 1 + (js[j + 1] == ",")
     return out
 
 
+def scope(sel, tag):
+    """A component selector with Angular's [_nghost-…]/[_ngcontent-…] scoping restated as the
+    component's tag. Unencapsulated selectors (no %COMP%) stay global, as Angular left them."""
+    if "%COMP%" not in sel:
+        return sel
+    hosted = "[_nghost-%COMP%]" in sel
+    sel = " ".join(sel.replace("[_nghost-%COMP%]", f":is({tag})" if tag else "").replace("[_ngcontent-%COMP%]", "").split())
+    return sel if hosted or not tag else f"{tag} {sel}"
+
+
 def generate(level, stylesheets, components):
     """Return (css, report): overrides for every bright fill that shows in dark mode.
+    `components` are the (tag, CSS) pairs from component_styles().
 
-    Overrides of component styles are !important: Angular injects those after theme.css
-    and their scoping attributes are gone. Other overrides keep the source's importance,
-    so more specific rules (disabled states, ...) still win as before."""
+    Overrides of component styles are !important: Angular injects those after theme.css,
+    and the tag-based scoping is less specific than Angular's attributes. Other overrides
+    keep the source's importance, so more specific rules (disabled states, ...) still win."""
     def rules(css):
         return parse(COMMENT.sub(lambda m: m.group(1) or "", css))
-    sources = [(rule, False) for css in stylesheets for rule in rules(css)]
-    sources += [(rule, True) for css in components for rule in rules(css)]
+    sources = [(rule, None) for css in stylesheets for rule in rules(css)]
+    for tag, css in components:
+        sources += [((ctx, [scope(s, tag) for s in sels], decls), tag) for ctx, sels, decls in rules(css)]
     dark, text = set(), {}
     for (ctx, sels, decls), _ in sources:
         for sel in sels:
@@ -199,10 +212,14 @@ def generate(level, stylesheets, components):
                     text[ctx, sel] = (value, important)
     report = SimpleNamespace(rules=0, colours=Counter(), text_fixed=[], marks=[], below=[], fills=set())
     lines = []
-    for (ctx, sels, decls), component in sources:
+    for (ctx, sels, decls), tag in sources:
+        component = tag is not None
+        # A dashboard widget's left-border stripe sits next to bars of the same colour, so it
+        # darkens with them (the user's decision, 2026-11-29); other borders keep theirs.
+        stripes = (tag or "").startswith("omv-dashboard-widget")
         effective = {}  # the last declaration of each fill wins
         for prop, value, important in decls:
-            if is_fill(prop):
+            if is_fill(prop) or (stripes and prop == "border-left-color"):
                 effective.pop(slot(prop), None)
                 effective[slot(prop)] = (prop, value, important)
         groups = {}
@@ -224,7 +241,8 @@ def generate(level, stylesheets, components):
                 if new != value:
                     out.append((prop, new, important or component))
                     report.colours.update(f"{a} → {b}" for a, b in zip(COLOUR.findall(value), COLOUR.findall(new)) if a != b)
-                    fill = parse_colour(new) if COLOUR.fullmatch(new) else None
+                    if is_fill(prop):
+                        fill = parse_colour(new) if COLOUR.fullmatch(new) else None
             if not out:
                 continue
             if fill and fill[1][1] is None:

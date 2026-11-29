@@ -203,23 +203,40 @@ class Marks(unittest.TestCase):
 
 
 class ComponentStyles(unittest.TestCase):
-    """Angular component styles live in OMV's JS bundles and are injected after
-    theme.css, so their overrides are scoped without Angular's attributes and !important."""
+    """Angular component styles live in OMV's JS bundles and are injected after theme.css,
+    so their overrides are !important. Angular scopes them to their component with
+    [_ngcontent-…]/[_nghost-…] attributes; the overrides use the component's tag instead."""
 
-    JS = ('a.ɵcmp=e.Xpm({type:A,selectors:[["x"]],styles:[".card.alert-error[_ngcontent-%COMP%]'
+    JS = ('a.ɵcmp=e.Xpm({type:A,selectors:[["omv-x"]],styles:[".card.alert-error[_ngcontent-%COMP%]'
           '{color:#fff;background-color:#ff3b30}","[_nghost-%COMP%]   .topbar[_ngcontent-%COMP%]'
-          '{content:\\"x\\";background-color:#1b7bba8a}"]});b.ɵcmp=e.Xpm({styles:["[_nghost-%COMP%]'
-          '{background:#5dacdf}"]})')
+          '{content:\\"x\\";background-color:#1b7bba8a}",".nav[_ngcontent-%COMP%]{border-left:3px solid #5dacdf}"]});'
+          'b.ɵcmp=e.Xpm({type:B,selectors:[["omv-dashboard-widget-y"]],template:function(t,n){},styles:['
+          '"[_nghost-%COMP%]{background:#5dacdf}",".item[_ngcontent-%COMP%]{border-left-color:#4cd964}"]});'
+          'c.ɵcmp=e.Xpm({type:C,selectors:[["omv-z"]],styles:["omv-z .global{background:#5dacdf}"]})')
 
-    def test_extraction(self):
-        self.assertEqual(enhanced.component_styles(self.JS),
-                         [".card.alert-error{color:#fff;background-color:#ff3b30}",
-                          '   .topbar{content:"x";background-color:#1b7bba8a}', "{background:#5dacdf}"])
+    def test_extraction_pairs_each_style_with_its_component(self):
+        self.assertEqual(enhanced.component_styles(self.JS), [
+            ("omv-x", ".card.alert-error[_ngcontent-%COMP%]{color:#fff;background-color:#ff3b30}"),
+            ("omv-x", '[_nghost-%COMP%]   .topbar[_ngcontent-%COMP%]{content:"x";background-color:#1b7bba8a}'),
+            ("omv-x", ".nav[_ngcontent-%COMP%]{border-left:3px solid #5dacdf}"),
+            ("omv-dashboard-widget-y", "[_nghost-%COMP%]{background:#5dacdf}"),
+            ("omv-dashboard-widget-y", ".item[_ngcontent-%COMP%]{border-left-color:#4cd964}"),
+            ("omv-z", "omv-z .global{background:#5dacdf}")])
 
-    def test_overrides_are_important_and_host_only_rules_skipped(self):
+    def test_overrides_are_scoped_to_their_component_and_important(self):
+        self.assertEqual(gen("", components=enhanced.component_styles(self.JS)),
+                         ".omv-dark-theme omv-x .card.alert-error{background-color:#710600 !important}\n"
+                         ".omv-dark-theme :is(omv-x) .topbar{background-color:#0030508a !important}\n"
+                         ".omv-dark-theme :is(omv-dashboard-widget-y){background:#004976 !important}\n"
+                         ".omv-dark-theme omv-dashboard-widget-y .item{border-left-color:#006d13 !important}\n"
+                         ".omv-dark-theme omv-z .global{background:#004976 !important}\n")
+
+    def test_only_dashboard_widget_stripes_darken(self):
+        """A widget's left-border stripe sits next to darkened bars of the same colour (the
+        user's decision of 2026-11-29); other borders, like .nav above, keep D1."""
         out = gen("", components=enhanced.component_styles(self.JS))
-        self.assertEqual(out, ".omv-dark-theme .card.alert-error{background-color:#710600 !important}\n"
-                              ".omv-dark-theme .topbar{background-color:#0030508a !important}\n")
+        self.assertIn("omv-dashboard-widget-y .item{border-left-color:#006d13", out)
+        self.assertNotIn(".nav", out)
 
 
 WEBROOT = os.environ.get("OMV_WEBROOT")
@@ -255,7 +272,7 @@ class RealStylesheet(unittest.TestCase):
         return found
 
     def test_every_dark_mode_primary_fill_is_overridden(self):
-        source = self.primary_fills(self.css) | self.primary_fills("".join(self.components))
+        source = self.primary_fills(self.css) | self.primary_fills("".join(css for _, css in self.components))
         dark_slate = {(".omv-dark-theme", "--mat-background-color-body")}  # the light :root one
         deep, deeper = r"#004976|rgba\(0,73,118,", r"#003556|rgba\(0,53,86,"
         for level, target in (("deep", deep), ("deeper", deeper), ("hybrid", deep + "|" + deeper)):
@@ -265,7 +282,7 @@ class RealStylesheet(unittest.TestCase):
                           for s in sels.split(",") for d in body.split(";")
                           if re.search(target, d)}
             for sel, prop in source:
-                dark = enhanced.dark_selector(re.sub(r"\[_ng(content|host)-%COMP%\]", "", sel).strip())
+                dark = enhanced.dark_selector(sel)  # OMV 8.7.1's primary fills in JS are unencapsulated
                 if (dark, prop) in dark_slate:
                     continue
                 with self.subTest(level=level, selector=sel, prop=prop):
