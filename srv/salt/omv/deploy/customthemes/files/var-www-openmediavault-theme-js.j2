@@ -1,0 +1,56 @@
+{%- if level != 'off' -%}
+/* Enhanced Dark Mode ({{ level }}), managed by openmediavault-customthemes.
+ * Dashboard charts draw on <canvas>, out of reach of theme.css, so darken the bright
+ * colours Chart.js draws with while OMV shows its dark theme. Same rule as
+ * patchomv-customthemes-enhanced; Hybrid charts use Deep. */
+(function () {
+  "use strict";
+  var deeper = {{ 'true' if level == 'deeper' else 'false' }};
+  var factor = deeper ? 0.2722 : 0.3734, pin = deeper ? [0, 53, 86] : [0, 73, 118];
+
+  function hex(rgb) {
+    return "#" + rgb.map(function (c) { return (c < 16 ? "0" : "") + c.toString(16); }).join("");
+  }
+
+  function darken(s) {
+    var m = s.match(/^#([0-9a-f]{3,8})$/i), rgb, alpha, out;
+    if (m) {
+      var h = m[1].length < 5 ? m[1].replace(/./g, "$&$&") : m[1];
+      if (h.length !== 6 && h.length !== 8) return s;
+      rgb = [0, 2, 4].map(function (i) { return parseInt(h.substr(i, 2), 16); });
+      alpha = h.substr(6);
+    } else if ((m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+%?)\s*)?\)$/))) {
+      rgb = [+m[1], +m[2], +m[3]];
+      alpha = m[4];
+    } else {
+      return s;
+    }
+    var r = rgb[0] / 255, g = rgb[1] / 255, b = rgb[2] / 255;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    if (d === 0 || d / (1 - Math.abs(2 * l - 1)) < 0.3 || l < 0.3 || l > 0.8) return s;
+    if (rgb[0] === 93 && rgb[1] === 172 && rgb[2] === 223) {
+      out = pin;
+    } else {
+      var h6 = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      var L = l * factor, C = 1 - Math.abs(2 * L - 1), X = C * (1 - Math.abs(h6 % 2 - 1));
+      out = [[C, X, 0], [X, C, 0], [0, C, X], [0, X, C], [X, 0, C], [C, 0, X]][Math.floor(h6)]
+        .map(function (v) { return Math.round((v + L - C / 2) * 255); });
+    }
+    return m[0][0] === "#" || !alpha ? hex(out) + (alpha || "") : "rgba(" + out.join(",") + "," + alpha + ")";
+  }
+
+  ["fillStyle", "strokeStyle"].forEach(function (prop) {
+    var proto = CanvasRenderingContext2D.prototype, d = Object.getOwnPropertyDescriptor(proto, prop);
+    Object.defineProperty(proto, prop, {
+      configurable: true, enumerable: d.enumerable, get: d.get,
+      set: function (v) {
+        if (typeof v === "string" && document.body && document.body.classList.contains("omv-dark-theme") &&
+            this.canvas && this.canvas.closest && this.canvas.closest("omv-dashboard-widget-chart")) {
+          v = darken(v);
+        }
+        d.set.call(this, v);
+      }
+    });
+  });
+})();
+{% endif %}
