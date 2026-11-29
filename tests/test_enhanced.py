@@ -106,10 +106,12 @@ class Overrides(unittest.TestCase):
                          ".omv-dark-theme .a{background-color:#004976}\n")
 
     def test_light_rule_is_scoped_to_dark_mode(self):
-        self.assertEqual(gen(".a .b{background:#ff3b30}"), ".omv-dark-theme .a .b{background:#710600}\n")
-        self.assertEqual(gen(":root{--x-background:#5dacdf}"), ".omv-dark-theme{--x-background:#004976}\n")
-        self.assertEqual(gen("html{background:#5dacdf}"), ".omv-dark-theme{background:#004976}\n")
-        self.assertEqual(gen("body .a{background:#5dacdf}"), "body.omv-dark-theme .a{background:#004976}\n")
+        """Scoped with :where(), which adds no specificity: the override ties with the rule it
+        replaces and wins by coming later, so a dark rule that beats that rule still wins."""
+        self.assertEqual(gen(".a .b{background:#ff3b30}"), ":where(.omv-dark-theme) .a .b{background:#710600}\n")
+        self.assertEqual(gen(":root{--x-background:#5dacdf}"), ":where(.omv-dark-theme){--x-background:#004976}\n")
+        self.assertEqual(gen("html{background:#5dacdf}"), ":where(.omv-dark-theme){background:#004976}\n")
+        self.assertEqual(gen("body .a{background:#5dacdf}"), "body:where(.omv-dark-theme) .a{background:#004976}\n")
 
     def test_light_rule_with_a_dark_counterpart_is_left_to_it(self):
         """OMV's light :root sets the body to #5dacdf; dark mode sets it to slate."""
@@ -136,16 +138,16 @@ class Overrides(unittest.TestCase):
 
     def test_overrides_stay_inside_their_at_rule(self):
         self.assertEqual(gen("@media (max-width:599px){@supports (display:grid){.a{background:#5dacdf}}}"),
-                         "@media (max-width:599px){@supports (display:grid){.omv-dark-theme .a{background:#004976}}}\n")
+                         "@media (max-width:599px){@supports (display:grid){:where(.omv-dark-theme) .a{background:#004976}}}\n")
 
     def test_keyframes_font_faces_strings_and_comments(self):
         self.assertEqual(gen('@keyframes k{0%{background:#5dacdf}}@font-face{src:url(a.woff)}'
                              '/* .a{background:#5dacdf} */.b{content:"}{";background:#5dacdf}'),
-                         '.omv-dark-theme .b{background:#004976}\n')
+                         ':where(.omv-dark-theme) .b{background:#004976}\n')
 
     def test_url_with_semicolon_is_not_split(self):
         self.assertEqual(gen(".a{background:url(data:image/png;base64,AAAA) #ff3b30}"),
-                         ".omv-dark-theme .a{background:url(data:image/png;base64,AAAA) #710600}\n")
+                         ":where(.omv-dark-theme) .a{background:url(data:image/png;base64,AAAA) #710600}\n")
 
     def test_hybrid_darkens_the_top_bar_deeper(self):
         css = ".omv-dark-theme .mat-toolbar.mat-primary{background:#5dacdf}.omv-dark-theme .b{background:#5dacdf}"
@@ -158,7 +160,7 @@ class Overrides(unittest.TestCase):
                          ".omv-dark-theme omv-login-page .topbar{background-color:#00233a8a}\n")
         self.assertEqual(gen("", "hybrid", [("omv-standby", "[_nghost-%COMP%] .topbar[_ngcontent-%COMP%]"
                                                             "{background-color:#1b7bba8a}")]),
-                         ".omv-dark-theme :is(omv-standby) .topbar{background-color:#00233a8a !important}\n")
+                         "html :where(.omv-dark-theme) :is(omv-standby):not([data-ct]) .topbar:not([data-ct]){background-color:#00233a8a}\n")
 
     def test_custom_colour_input_maps_to_the_primary_target(self):
         self.assertEqual(gen(".omv-dark-theme .a{background:hsl(var(--hue) var(--sat) var(--light) / .30)}", "deeper"),
@@ -181,7 +183,7 @@ class ReadabilityGuard(unittest.TestCase):
     def test_dark_mode_text_colour_is_the_one_checked(self):
         """The light rule's black text is overridden by the dark rule's white."""
         self.assertEqual(gen(".a{background:#ff3b30;color:#000}.omv-dark-theme .a{color:#fff}"),
-                         ".omv-dark-theme .a{background:#710600}\n")
+                         ":where(.omv-dark-theme) .a{background:#710600}\n")
 
     def test_shortfall_even_with_white_is_reported(self):
         """Pale green #a8dab5 becomes #009025 at Deep, where white reaches only 4.2:1."""
@@ -211,9 +213,11 @@ class Marks(unittest.TestCase):
 
 
 class ComponentStyles(unittest.TestCase):
-    """Angular component styles live in OMV's JS bundles and are injected after theme.css,
-    so their overrides are !important. Angular scopes them to their component with
-    [_ngcontent-…]/[_nghost-…] attributes; the overrides use the component's tag instead."""
+    """Angular component styles live in OMV's JS bundles and are injected after theme.css.
+    Their overrides keep the source's importance and are one notch more specific than the
+    source: Angular's scoping attributes become the component's tag plus :not([data-ct])
+    (same specificity, always true), and a leading html adds the notch. A dark rule that
+    beats the component rule today keeps beating it."""
 
     JS = ('a.ɵcmp=e.Xpm({type:A,selectors:[["omv-x"]],styles:[".card.alert-error[_ngcontent-%COMP%]'
           '{color:#fff;background-color:#ff3b30}","[_nghost-%COMP%]   .topbar[_ngcontent-%COMP%]'
@@ -231,19 +235,30 @@ class ComponentStyles(unittest.TestCase):
             ("omv-dashboard-widget-y", ".item[_ngcontent-%COMP%]{border-left-color:#4cd964}"),
             ("omv-z", "omv-z .global{background:#5dacdf}")])
 
-    def test_overrides_are_scoped_to_their_component_and_important(self):
+    def test_overrides_are_scoped_to_their_component(self):
         self.assertEqual(gen("", components=enhanced.component_styles(self.JS)),
-                         ".omv-dark-theme omv-x .card.alert-error{background-color:#710600 !important}\n"
-                         ".omv-dark-theme :is(omv-x) .topbar{background-color:#0030508a !important}\n"
-                         ".omv-dark-theme :is(omv-dashboard-widget-y){background:#004976 !important}\n"
-                         ".omv-dark-theme omv-dashboard-widget-y .item{border-left-color:#006d13 !important}\n"
-                         ".omv-dark-theme omv-z .global{background:#004976 !important}\n")
+                         "html :where(.omv-dark-theme) omv-x .card.alert-error:not([data-ct]){background-color:#710600}\n"
+                         "html :where(.omv-dark-theme) :is(omv-x):not([data-ct]) .topbar:not([data-ct]){background-color:#0030508a}\n"
+                         "html :where(.omv-dark-theme) :is(omv-dashboard-widget-y):not([data-ct]){background:#004976}\n"
+                         "html :where(.omv-dark-theme) omv-dashboard-widget-y .item:not([data-ct]){border-left-color:#006d13}\n"
+                         "html :where(.omv-dark-theme) omv-z .global{background:#004976}\n")
+
+    def test_overrides_keep_the_source_importance(self):
+        out = gen("", components=[("omv-datatable", "omv-datatable .row.active:hover{background-color:#f5c300!important}")])
+        self.assertEqual(out, "html :where(.omv-dark-theme) omv-datatable .row.active:hover{background-color:#5b4900 !important}\n")
+
+    def test_a_dark_rule_that_wins_today_keeps_winning(self):
+        """OMV's login bar is a mat-toolbar: in dark mode Material's .omv-dark-theme .mat-toolbar
+        (0,2,0) beats the component's omv-login-page .topbar (0,1,1), so the bar is slate. The
+        override, (0,1,2) and not !important, must lose to that rule as the source does."""
+        out = gen("", components=[("omv-login-page", "omv-login-page .topbar{background-color:#1b7bba8a}")])
+        self.assertEqual(out, "html :where(.omv-dark-theme) omv-login-page .topbar{background-color:#0030508a}\n")
 
     def test_only_dashboard_widget_stripes_darken(self):
         """A widget's left-border stripe sits next to darkened bars of the same colour (the
         user's decision of 2026-11-29); other borders, like .nav above, keep D1."""
         out = gen("", components=enhanced.component_styles(self.JS))
-        self.assertIn("omv-dashboard-widget-y .item{border-left-color:#006d13", out)
+        self.assertIn("omv-dashboard-widget-y .item:not([data-ct]){border-left-color:#006d13", out)
         self.assertNotIn(".nav", out)
 
 
@@ -293,8 +308,10 @@ class RealStylesheet(unittest.TestCase):
                 dark = enhanced.dark_selector(sel)  # OMV 8.7.1's primary fills in JS are unencapsulated
                 if (dark, prop) in dark_slate:
                     continue
+                emitted = {(dark, prop), (enhanced.override_selector(sel, False), prop),
+                           (enhanced.override_selector(sel, True), prop)}
                 with self.subTest(level=level, selector=sel, prop=prop):
-                    self.assertIn((dark, prop), overridden)
+                    self.assertTrue(emitted & overridden, (sel, prop))
 
 
 if __name__ == "__main__":

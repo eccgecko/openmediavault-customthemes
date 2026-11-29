@@ -185,9 +185,26 @@ def scope(sel, tag):
     component's tag. Unencapsulated selectors (no %COMP%) stay global, as Angular left them."""
     if "%COMP%" not in sel:
         return sel
+    # :not([data-ct]) is always true and as specific as the attribute it replaces.
     hosted = "[_nghost-%COMP%]" in sel
-    sel = " ".join(sel.replace("[_nghost-%COMP%]", f":is({tag})" if tag else "").replace("[_ngcontent-%COMP%]", "").split())
+    sel = sel.replace("[_nghost-%COMP%]", (f":is({tag})" if tag else "") + ":not([data-ct])")
+    sel = " ".join(sel.replace("[_ngcontent-%COMP%]", ":not([data-ct])").split())
     return sel if hosted or not tag else f"{tag} {sel}"
+
+
+def override_selector(sel, component):
+    """The override's selector: dark mode only (:where() adds no specificity), as specific as
+    `sel`, plus one notch (html) for component styles, which Angular injects after theme.css.
+    A dark rule that beats the source today keeps beating the override."""
+    if ".omv-dark-theme" in sel:
+        out = sel
+    elif sel in (":root", "html"):
+        out = ":where(.omv-dark-theme)"
+    elif re.match(r"body(?![\w-])", sel):
+        out = "body:where(.omv-dark-theme)" + sel[4:]
+    else:
+        out = ":where(.omv-dark-theme) " + sel
+    return "html " + out if component else out
 
 
 def generate(level, stylesheets, components):
@@ -239,7 +256,7 @@ def generate(level, stylesheets, components):
                     continue
                 new = COLOUR.sub(lambda m: map_colour(m.group(0), sub) or m.group(0), value)
                 if new != value:
-                    out.append((prop, new, important or component))
+                    out.append((prop, new, important))
                     report.colours.update(f"{a} → {b}" for a, b in zip(COLOUR.findall(value), COLOUR.findall(new)) if a != b)
                     if is_fill(prop):
                         fill = parse_colour(new) if COLOUR.fullmatch(new) else None
@@ -250,12 +267,12 @@ def generate(level, stylesheets, components):
                 declared = text.get((ctx, target)) or text.get((ctx, sel))
                 parsed = declared and COLOUR.fullmatch(declared[0]) and parse_colour(declared[0])
                 if parsed and contrast(parsed[0], fill[0]) < 4.5:
-                    out.append(("color", "#fff", declared[1] or component))
+                    out.append(("color", "#fff", declared[1]))
                     fill_hex = "#%02x%02x%02x" % fill[0]
                     report.text_fixed.append((target, declared[0], fill_hex))
                     if contrast((255, 255, 255), fill[0]) < 4.5:
                         report.below.append((target, fill_hex, round(contrast((255, 255, 255), fill[0]), 1)))
-            groups.setdefault(tuple(out), []).append(target)
+            groups.setdefault(tuple(out), []).append(override_selector(sel, component))
         for out, targets in groups.items():
             body = ";".join(f"{p}:{v}" + (" !important" if imp else "") for p, v, imp in out)
             lines.append("".join(c + "{" for c in ctx) + ",".join(targets) + "{" + body + "}" + "}" * len(ctx))
