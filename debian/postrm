@@ -9,12 +9,16 @@ INDEX="/var/www/openmediavault/index.html"
 
 remove_action() {
   dpkg-trigger update-workbench
-  rm -f $TARGET/login.jpg
-  rm -f $TARGET/standby.jpg
-  rm -f $TARGET/shutdown.jpg
-  dpkg-divert --package "$PACKAGE" --remove --rename "$TARGET/login.jpg"
-  dpkg-divert --package "$PACKAGE" --remove --rename "$TARGET/standby.jpg"
-  dpkg-divert --package "$PACKAGE" --remove --rename "$TARGET/shutdown.jpg"
+  # The wallpapers are the plugin's copies only while diverted: purge runs this again
+  # after remove has put OMV's own back.
+  if dpkg-divert --list "$TARGET/login.jpg" | grep -q "$PACKAGE"; then
+    rm -f $TARGET/login.jpg
+    rm -f $TARGET/standby.jpg
+    rm -f $TARGET/shutdown.jpg
+    dpkg-divert --package "$PACKAGE" --remove --rename "$TARGET/login.jpg"
+    dpkg-divert --package "$PACKAGE" --remove --rename "$TARGET/standby.jpg"
+    dpkg-divert --package "$PACKAGE" --remove --rename "$TARGET/shutdown.jpg"
+  fi
   # Stop the theme applying: drop the generated CSS and the tag patchomv-customthemes added.
   rm -f /var/www/openmediavault/theme.css
   rm -f /var/lib/omv-customthemes/styles.stamp
