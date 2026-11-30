@@ -28,6 +28,7 @@ COMMENT = re.compile(r"(\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|/\*.*?\*/", re.S
 MARKS = {".omv-dark-theme .mat-checkbox-checkmark": "fill", ".omv-dark-theme .mat-checkbox-checkmark-path": "stroke",
          ".omv-dark-theme .mat-checkbox-mixedmark": "background-color",
          ".omv-dark-theme .mat-pseudo-checkbox:after": "color"}
+SPINNER = re.compile(r"\bimg\.loading\b")  # drawn with borders; spinners keep their colour (D1)
 
 
 def parse_colour(token):
@@ -85,9 +86,10 @@ def is_fill(prop):
 
 
 def darkens(prop):
-    """Fills, and since the user's decision of 2026-11-29 also text and icons (color, OMV's
-    primary text colour) and lines (borders). Carets, strokes and scrollbar thumbs keep theirs."""
-    return is_fill(prop) or prop in ("color", "--mat-primary-color-text") or prop.startswith("border")
+    """Fills, and since the user's decision of 2026-11-29 lines (borders) too. Text and icons
+    keep their colours (decided 2026-11-30 after the trial renders: too hard to read), as do
+    carets, strokes and scrollbar thumbs."""
+    return is_fill(prop) or prop.startswith("border")
 
 
 def slot(prop):
@@ -243,6 +245,8 @@ def generate(level, stylesheets, components):
                 effective[slot(prop)] = (prop, value, important)
         groups = {}
         for sel in sels:
+            if SPINNER.search(sel):
+                continue
             if sel in MARKS:
                 marks = tuple((p, "#fff", imp) for p, _, imp in decls if p == MARKS[sel])
                 if marks:

@@ -105,17 +105,25 @@ class Overrides(unittest.TestCase):
         self.assertEqual(gen(".omv-dark-theme .a{background-color:#5dacdf;color:#fff;border-color:#5dacdf}"),
                          ".omv-dark-theme .a{background-color:#004976;border-color:#004976}\n")
 
-    def test_lines_icons_and_text_darken_too(self):
-        """The user's decision of 2026-11-29: accent lines (the sidebar's active-item bar,
-        hover bars, radio rings) and coloured text and icons follow the rule as well."""
-        self.assertEqual(gen(".omv-dark-theme .mat-list-item.active{border-left:3px solid #5dacdf}"
-                             ".omv-color-success{color:#4cd964}"),
-                         ".omv-dark-theme .mat-list-item.active{border-left:3px solid #004976}\n"
-                         ":where(.omv-dark-theme) .omv-color-success{color:#006d13}\n")
+    def test_accent_lines_darken(self):
+        """The user's decision of 2026-11-29, kept after the trial renders on 2026-11-30:
+        accent lines (the sidebar's active-item bar, hover bars, radio rings) follow the rule."""
+        self.assertEqual(gen(".omv-dark-theme .mat-list-item.active{border-left:3px solid #5dacdf}"),
+                         ".omv-dark-theme .mat-list-item.active{border-left:3px solid #004976}\n")
+
+    def test_text_and_icons_keep_their_colour(self):
+        """The user's decision of 2026-11-30: darkened text and icons were too hard to read."""
+        self.assertEqual(gen(".omv-color-success{color:#4cd964}"
+                             ".omv-dark-theme{--mat-primary-color-text:#5dacdf}"), "")
 
     def test_scrollbars_spinners_and_carets_keep_their_colour(self):
         self.assertEqual(gen(".omv-dark-theme .a{caret-color:#5dacdf;stroke:#5dacdf;"
                              "--scrollbar-thumb-color:#5dacdf;scrollbar-color:#5dacdf transparent}"), "")
+
+    def test_the_image_loading_spinner_keeps_its_colour(self):
+        """OMV draws the spinner shown while performance graphs load (img.loading) with
+        borders. Spinners keep their colour (design D1; the user's decision of 2026-11-29)."""
+        self.assertEqual(gen("img.loading{border-top:1.1em solid whitesmoke;border-left:1.1em solid #5dacdf}"), "")
 
     def test_light_rule_is_scoped_to_dark_mode(self):
         """Scoped with :where(), which adds no specificity: the override ties with the rule it
@@ -323,6 +331,16 @@ class RealStylesheet(unittest.TestCase):
                            (enhanced.override_selector(sel, True), prop)}
                 with self.subTest(level=level, selector=sel, prop=prop):
                     self.assertTrue(emitted & overridden, (sel, prop))
+
+    def test_sidebar_bar_darkens_while_text_and_spinners_keep_their_colour(self):
+        """The user's decisions of 2026-11-30 on OMV's own styles: the sidebar's active-item
+        bar darkens; the only text colour written is white (readability guard, ticks)."""
+        out, _ = enhanced.generate("deep", [self.css], self.components)
+        self.assertIn("omv-navigation-bar-list-item .mat-list-item.active:not([data-ct])"
+                      "{border-left:3px solid #004976}", out)
+        self.assertEqual({v.strip() for v in re.findall(r"(?<![-\w])color:([^;}!]+)", out)}, {"#fff"})
+        self.assertNotIn("--mat-primary-color-text", out)
+        self.assertNotIn("img.loading", out)
 
 
 if __name__ == "__main__":
