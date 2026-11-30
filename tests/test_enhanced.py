@@ -116,6 +116,15 @@ class Overrides(unittest.TestCase):
         self.assertEqual(gen(".omv-color-success{color:#4cd964}"
                              ".omv-dark-theme{--mat-primary-color-text:#5dacdf}"), "")
 
+    def test_a_toolbar_fields_underline_darkens_but_the_toolbar_text_does_not(self):
+        """Material draws a toolbar field's underline (the table search field's) in the
+        toolbar's text colour, currentColor. The line darkens; the text keeps its colour."""
+        self.assertEqual(gen(".omv-dark-theme .mat-toolbar{color:#5dacdf}"
+                             ".omv-dark-theme .mat-toolbar .mat-form-field-underline,"
+                             ".omv-dark-theme .mat-toolbar .mat-form-field-ripple{background-color:currentColor}"),
+                         ".omv-dark-theme .mat-toolbar .mat-form-field-underline,"
+                         ".omv-dark-theme .mat-toolbar .mat-form-field-ripple{background-color:#004976}\n")
+
     def test_scrollbars_spinners_and_carets_keep_their_colour(self):
         self.assertEqual(gen(".omv-dark-theme .a{caret-color:#5dacdf;stroke:#5dacdf;"
                              "--scrollbar-thumb-color:#5dacdf;scrollbar-color:#5dacdf transparent}"), "")
@@ -338,6 +347,8 @@ class RealStylesheet(unittest.TestCase):
         out, _ = enhanced.generate("deep", [self.css], self.components)
         self.assertIn("omv-navigation-bar-list-item .mat-list-item.active:not([data-ct])"
                       "{border-left:3px solid #004976}", out)
+        self.assertRegex(out, r"\.omv-dark-theme \.mat-toolbar \.mat-form-field-underline[^{]*"
+                              r"\{background-color:#004976\}")
         self.assertEqual({v.strip() for v in re.findall(r"(?<![-\w])color:([^;}!]+)", out)}, {"#fff"})
         self.assertNotIn("--mat-primary-color-text", out)
         self.assertNotIn("img.loading", out)

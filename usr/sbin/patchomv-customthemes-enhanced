@@ -29,6 +29,9 @@ MARKS = {".omv-dark-theme .mat-checkbox-checkmark": "fill", ".omv-dark-theme .ma
          ".omv-dark-theme .mat-checkbox-mixedmark": "background-color",
          ".omv-dark-theme .mat-pseudo-checkbox:after": "color"}
 SPINNER = re.compile(r"\bimg\.loading\b")  # drawn with borders; spinners keep their colour (D1)
+# Material draws a toolbar field's underline in the toolbar's text colour (currentColor). The
+# line darkens; the toolbar's text keeps its colour (the user's decision, 2026-11-30).
+TOOLBAR_TEXT = ".omv-dark-theme .mat-toolbar"
 
 
 def parse_colour(token):
@@ -260,6 +263,8 @@ def generate(level, stylesheets, components):
                 # A light rule that dark mode overrides for the same selector is left to that rule.
                 if target != sel and (ctx, target, key) in dark:
                     continue
+                if value.lower() == "currentcolor" and sel.startswith(TOOLBAR_TEXT + " "):
+                    value = text.get((ctx, TOOLBAR_TEXT), (value,))[0]
                 new = COLOUR.sub(lambda m: map_colour(m.group(0), sub) or m.group(0), value)
                 if new != value:
                     out.append((prop, new, important))
