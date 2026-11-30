@@ -2,7 +2,7 @@ import json
 import os
 import unittest
 
-from sandbox import REPO, Root, needs_bwrap
+from sandbox import REPO, Root, needs_bwrap, needs_dpkg_divert
 
 INDEX = "/var/www/openmediavault/index.html"
 DATAMODEL = "/usr/share/openmediavault/datamodels/conf.system.customthemes.json"
@@ -12,6 +12,8 @@ GENERATED = ["/var/www/openmediavault/theme.css", "/var/www/openmediavault/theme
 # Enhanced Dark Mode's share of them.
 ENHANCED = ["/var/www/openmediavault/theme.js", "/var/lib/omv-customthemes/styles.stamp"]
 DELETE_SETTING = "omv_config_delete /config/system/customthemes/enhanceddark\n"
+IMAGES = "/var/www/openmediavault/assets/images"
+WALLPAPERS = ("login", "standby", "shutdown")
 OMV_INDEX = "<!DOCTYPE html><html><head><title>openmediavault</title></head><body></body></html>\n"
 
 
@@ -111,6 +113,35 @@ class ReplacedByAnotherVersion(unittest.TestCase):
         for path in GENERATED:
             self.assertTrue(root.exists(path), path)
         self.assertEqual(root.read(INDEX), before)
+
+
+@needs_bwrap
+@needs_dpkg_divert
+class Purge(unittest.TestCase):
+    """dpkg runs postrm remove, then postrm purge. remove puts OMV's own wallpapers back, so
+    purge must leave them: without them OMV's login page has no image, and installing the
+    plugin again fails copying from them."""
+
+    def test_remove_then_purge_keeps_omvs_wallpapers(self):
+        root = Root(self)
+        root.write("/usr/share/openmediavault/scripts/helper-functions", "omv_config_delete() { :; }\n")
+        root.stub("dpkg-trigger")
+        root.write("/var/lib/dpkg/status", "")  # an empty dpkg database for the real dpkg-divert
+        for name in WALLPAPERS:
+            root.write(f"{IMAGES}/{name}.jpg", f"OMV's {name}.jpg\n")
+        root.install("debian/preinst", "/preinst")
+        root.install("debian/postrm", "/postrm")
+        result = root.run("/preinst", "install")  # sets OMV's wallpapers aside
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in WALLPAPERS:
+            root.write(f"{IMAGES}/{name}.jpg", f"the plugin's {name}.jpg\n")  # what the deploy copies in
+        for action in ("remove", "purge"):
+            result = root.run("/postrm", action)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for name in WALLPAPERS:
+                path = f"{IMAGES}/{name}.jpg"
+                self.assertTrue(root.exists(path), f"{path} is gone after {action}")
+                self.assertEqual(root.read(path), f"OMV's {name}.jpg\n", f"{path} after {action}")
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BWRAP = shutil.which("bwrap")
 needs_bwrap = unittest.skipUnless(BWRAP, "needs bubblewrap (bwrap)")
+needs_dpkg_divert = unittest.skipUnless(shutil.which("dpkg-divert"), "needs dpkg-divert (dpkg)")
 HOST_DIRS = ("/nix", "/run", "/usr/bin", "/lib", "/lib64", "/usr/lib", "/etc")
 
 
