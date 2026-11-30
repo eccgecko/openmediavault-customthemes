@@ -215,12 +215,12 @@ def override_selector(sel, component):
 
 
 def generate(level, stylesheets, components):
-    """Return (css, report): overrides for every bright fill that shows in dark mode.
+    """Return (css, report): overrides for every bright fill and border that shows in dark mode.
     `components` are the (tag, CSS) pairs from component_styles().
 
-    Overrides of component styles are !important: Angular injects those after theme.css,
-    and the tag-based scoping is less specific than Angular's attributes. Other overrides
-    keep the source's importance, so more specific rules (disabled states, ...) still win."""
+    Every override keeps the source's importance, and override_selector() keeps its
+    specificity (one notch more for component styles), so more specific rules (disabled
+    states, OMV's own dark rules) still win."""
     def rules(css):
         return parse(COMMENT.sub(lambda m: m.group(1) or "", css))
     sources = [(rule, None) for css in stylesheets for rule in rules(css)]
