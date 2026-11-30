@@ -36,9 +36,22 @@ case "$1" in
     ;;
   remove)
     remove_action
+    # A plain remove keeps the settings, and OMV refuses to load settings holding a key its
+    # data model lacks: without this, upstream's package could not be installed next.
+    omv_config_delete "/config/system/customthemes/enhanceddark"
     ;;
   upgrade|failed-upgrade)
     dpkg-trigger update-workbench
+    # dpkg runs this after unpacking the incoming version, downgrades included. If that
+    # version lacks Enhanced Dark Mode (upstream's, older or newer), drop its setting, which
+    # would stop the package configuring, and the files nothing of that version removes.
+    if ! grep -qs '"enhanceddark"' /usr/share/openmediavault/datamodels/conf.system.customthemes.json; then
+      omv_config_delete "/config/system/customthemes/enhanceddark"
+      rm -f /var/www/openmediavault/theme.js /var/lib/omv-customthemes/styles.stamp
+      if [ -f "$INDEX" ]; then
+        sed -i -e 's|<!--patchomv--><script src="/theme.js"></script>||' "$INDEX"
+      fi
+    fi
     ;;
   abort-upgrade|abort-remove|abort-deconfigure)
     ;;
