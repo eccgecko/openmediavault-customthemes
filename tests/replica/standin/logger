@@ -1,0 +1,3 @@
+#!/bin/sh
+# Replica stand-in for syslog: OMV's helper functions call logger, and the sandbox has no /dev/log.
+echo "syslog: $*" >> /log

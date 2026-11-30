@@ -1,0 +1,119 @@
+#!/usr/bin/python3
+"""Replica stand-in for OMV's omv-salt. Salt itself is not installed.
+
+deploy run customthemes: loads the plugin's settings with OMV's real loader (the
+openmediavault Python package copied from pi5-nas), which refuses a stored setting the
+installed data model lacks. Then renders the installed customthemes states with Jinja, as
+salt would, and carries out the four state functions they use.
+stage run ...: only logged.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+import jinja2
+import yaml
+
+import openmediavault.config
+
+STATES = "/srv/salt/omv/deploy/customthemes"
+
+
+def log(line):
+    with open("/log", "a") as f:
+        f.write(line + "\n")
+
+
+def render(path, **context):
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+    env.filters["to_bool"] = lambda v: v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes", "on")
+    env.filters["path_join"] = lambda base, *parts: os.path.join(base, *parts)
+    env.filters["json"] = json.dumps
+    with open(path) as f:
+        return env.from_string(f.read()).render(**context)
+
+
+def source_text(opts):
+    src = opts["source"]
+    src = src[0] if isinstance(src, list) else src
+    path = "/srv/salt/" + src[len("salt://"):] if src.startswith("salt://") else src
+    if opts.get("template") == "jinja":
+        return render(path, **opts.get("context", {}))
+    with open(path) as f:
+        return f.read()
+
+
+def all_succeed(cmds):
+    cmds = [cmds] if isinstance(cmds, str) else cmds
+    return all(subprocess.run(c, shell=True).returncode == 0 for c in cmds)
+
+
+def run_state(fun, opts):
+    name = opts["name"]
+    if fun == "file.managed":
+        with open(name, "w") as f:
+            f.write(source_text(opts))
+        os.chmod(name, int(str(opts.get("mode", "0644")), 8))
+    elif fun == "file.append":
+        if "onlyif" in opts and not all_succeed(opts["onlyif"]):
+            return
+        texts = [source_text(opts)] if "source" in opts else [open(s).read() for s in opts["sources"]]
+        with open(name) as f:
+            current = f.read()
+        with open(name, "a") as f:
+            for text in texts:
+                if text.strip() and text not in current:  # salt skips text already present
+                    if current and not current.endswith("\n"):
+                        f.write("\n")
+                    f.write(text if text.endswith("\n") else text + "\n")
+                    current += text
+    elif fun == "file.copy":
+        if "unless" in opts and all_succeed(opts["unless"]):
+            return
+        shutil.copyfile(opts["source"], name)
+        os.chmod(name, int(str(opts.get("mode", "0644")), 8))
+    elif fun == "cmd.run":
+        result = subprocess.run(name, shell=True)
+        if result.returncode:
+            raise RuntimeError(f"cmd.run '{name}' exited {result.returncode}")
+    else:
+        raise RuntimeError(f"the stand-in cannot carry out {fun}")
+
+
+def deploy(names):
+    if names != ["customthemes"]:
+        sys.exit(f"[omv-salt stand-in] no deploy for {names}")
+    try:
+        config = openmediavault.config.Database().get("conf.system.customthemes").get_dict()
+    except Exception as e:  # what salt's omv_conf.get raises while rendering the states
+        log(f"omv-salt deploy run customthemes: FAILED loading the settings: {e}")
+        sys.exit(f"[omv-salt stand-in] loading conf.system.customthemes failed: {type(e).__name__}: {e}")
+    ran = []
+    try:
+        for sls in sorted(f for f in os.listdir(STATES) if re.match(r"^(\d+.+).sls$", f, re.IGNORECASE)):
+            text = render(os.path.join(STATES, sls), salt={"omv_conf.get": lambda _id: config},
+                          tpldir="omv/deploy/customthemes")
+            for sid, body in (yaml.safe_load(text) or {}).items():
+                (fun, options), = body.items()
+                opts = {"name": sid}
+                for item in options:
+                    opts.update(item)
+                run_state(fun, opts)
+                ran.append(sid)
+    except Exception as e:
+        log(f"omv-salt deploy run customthemes: FAILED in a state: {e}")
+        sys.exit(f"[omv-salt stand-in] deploy failed: {type(e).__name__}: {e}")
+    log("omv-salt deploy run customthemes: ok; settings " + json.dumps(config, sort_keys=True)
+        + "; states: " + " ".join(ran))
+
+
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+if args[:2] == ["deploy", "run"]:
+    deploy(args[2:])
+elif args[:2] == ["stage", "run"]:
+    log("omv-salt stage run " + " ".join(args[2:]) + ": logged only")
+else:
+    sys.exit("[omv-salt stand-in] unsupported: " + " ".join(sys.argv[1:]))

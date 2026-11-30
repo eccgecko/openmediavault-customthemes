@@ -1,0 +1,3 @@
+#!/bin/sh
+# Replica stand-in: runs the command as root (the sandbox already runs as root).
+exec "$@"
